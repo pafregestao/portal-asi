@@ -2150,8 +2150,8 @@ function renderChamadosPublicos(){
         '<span class="badge '+SEV_INFO[sevDe(x)].cls+'" style="font-size:10px">'+SEV_INFO[sevDe(x)].ico+' '+sevDe(x)+'</span>'+
       '</div>'+
       '<div style="font-size:13px;color:var(--txt2);margin:4px 0;white-space:pre-wrap">'+escHtml(x.desc)+'</div>'+
-      (x.midiaUrl?(x.midiaTipo==='video'?'<video src="'+x.midiaUrl+'" controls style="max-width:220px;max-height:220px;border-radius:8px;margin-bottom:6px;display:block"></video>':'<a href="'+x.midiaUrl+'" target="_blank"><img src="'+x.midiaUrl+'" style="max-width:220px;max-height:220px;border-radius:8px;margin-bottom:6px;object-fit:cover;display:block"></a>'):'')+
-      (x.resultadoUrl?'<div style="font-size:11px;font-weight:700;color:var(--ok);margin:6px 0 4px">✅ Resultado da manutenção</div>'+midiaDefeitoHtml(x.resultadoUrl,x.resultadoTipo):'')+
+      midiasHtml(getMidias(x,'midias'))+
+      (getMidias(x,'resultados').length?'<div style="font-size:11px;font-weight:700;color:var(--ok);margin:6px 0 4px">✅ Resultado da manutenção</div>'+midiasHtml(getMidias(x,'resultados')):'')+
       '<div style="font-size:11px;color:var(--txt3)">'+escHtml(x.data||'')+(x.usuario?' · '+escHtml(x.usuario):'')+(x.unidade?' · '+escHtml(aptoRotulo(x.unidade,1)):'')+'</div>'+
     '</div>';
   }).join('');
@@ -2447,91 +2447,109 @@ function alterarVisibilidade(id){
 }
 
 var midiaDefeitoPendente=null;
-function midiaDefeitoHtml(url,tipo){
-  if(!url) return '';
-  return tipo==='video'?'<video src="'+url+'" controls style="max-width:220px;max-height:220px;border-radius:8px;margin-bottom:8px;display:block"></video>':'<a href="'+url+'" target="_blank"><img src="'+url+'" style="max-width:220px;max-height:220px;border-radius:8px;margin-bottom:8px;object-fit:cover;display:block"></a>';
+var MIDIA_MAX_QTD=5,MIDIA_MAX_MB=40;
+var midiasPend=[];
+function getMidias(x,campo){
+  var a=x[campo];if(a&&a.length) return a;
+  var u=campo==='midias'?x.midiaUrl:x.resultadoUrl,t=campo==='midias'?x.midiaTipo:x.resultadoTipo;
+  return u?[{url:u,tipo:t,tam:0}]:[];
+}
+function midiasTotalMB(l){return l.reduce(function(a,m){return a+(m.tam||0);},0)/1048576;}
+function fmtMB(v){return v.toFixed(1).replace('.',',')+' MB';}
+function validarMidias(atual,files){
+  if(atual.length+files.length>MIDIA_MAX_QTD) return 'Máximo de '+MIDIA_MAX_QTD+' arquivos por defeito (já há '+atual.length+').';
+  var tot=midiasTotalMB(atual);files.forEach(function(f){tot+=f.size/1048576;});
+  if(tot>MIDIA_MAX_MB) return 'O tamanho total dos arquivos passa de '+MIDIA_MAX_MB+' MB (ficaria em '+fmtMB(tot)+'). Escolha arquivos menores.';
+  return '';
+}
+function midiaThumbHtml(m,w,btn){
+  var inner=m.tipo==='video'?'<video src="'+m.url+'" controls style="width:'+w+'px;max-height:'+w+'px;border-radius:8px;display:block"></video>':'<a href="'+m.url+'" target="_blank"><img src="'+m.url+'" style="width:'+w+'px;height:'+w+'px;border-radius:8px;object-fit:cover;display:block"></a>';
+  return '<div style="position:relative;display:inline-block;vertical-align:top">'+inner+(btn||'')+'</div>';
+}
+function midiasHtml(lista){
+  if(!lista||!lista.length) return '';
+  return '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">'+lista.map(function(m){return midiaThumbHtml(m,150);}).join('')+'</div>';
+}
+function uploadMidiaCloud(file){
+  var form=new FormData();form.append('file',file);form.append('upload_preset','pafrestaizabel');
+  return fetch('https://api.cloudinary.com/v1_1/odiwvd9n/auto/upload',{method:'POST',body:form})
+    .then(function(r){return r.json();})
+    .then(function(d){if(!d.secure_url) throw new Error('falha no envio');return {url:d.secure_url,tipo:d.resource_type,tam:file.size};});
+}
+function enviarMidiasEmSequencia(files,destino){
+  return files.reduce(function(p,f){return p.then(function(){return uploadMidiaCloud(f).then(function(m){destino.push(m);});});},Promise.resolve());
 }
 // Evidência do resultado da manutenção (opcional, só o administrador anexa; vale para defeito público e privado)
 function resultadoDefeitoHtml(x){
-  var h='';
-  if(x.resultadoUrl) h+='<div style="font-size:11px;font-weight:700;color:var(--ok);margin:6px 0 4px">✅ Resultado da manutenção</div>'+midiaDefeitoHtml(x.resultadoUrl,x.resultadoTipo);
+  var lista=getMidias(x,'resultados'),h='';
+  if(lista.length){
+    h+='<div style="font-size:11px;font-weight:700;color:var(--ok);margin:6px 0 4px">✅ Resultado da manutenção</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">'+
+      lista.map(function(m,i){return midiaThumbHtml(m,150,adminLogado?'<button data-xid="'+x.id+'" data-i="'+i+'" onclick="removerResultadoDefeito(this.dataset.xid,+this.dataset.i)" style="position:absolute;top:-8px;right:-8px;background:#c0392b;color:#fff;border:none;border-radius:50%;width:24px;height:24px;cursor:pointer">✕</button>':'');}).join('')+'</div>';
+  }
   if(adminLogado){
     var st='flex:1;min-width:130px;text-align:center;padding:8px;border:1px dashed var(--border);border-radius:8px;cursor:pointer;font-size:12px;color:var(--txt2)';
-    h+='<div style="font-size:11px;color:var(--txt3);margin:4px 0">'+(x.resultadoUrl?'Trocar a evidência do resultado:':'Evidência do resultado (opcional):')+'</div>'+
-      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">'+
-        '<label style="'+st+'">📷 Tirar foto/vídeo<input type="file" accept="image/*,video/*" capture="environment" style="display:none" data-xid="'+x.id+'" onchange="anexarResultadoDefeito(this)"></label>'+
-        '<label style="'+st+'">📎 Escolher arquivo<input type="file" accept="image/*,video/*" style="display:none" data-xid="'+x.id+'" onchange="anexarResultadoDefeito(this)"></label>'+
-        (x.resultadoUrl?'<button data-xid="'+x.id+'" onclick="removerResultadoDefeito(this.dataset.xid)" style="padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:#fff;color:var(--bad);font-size:12px;cursor:pointer">Remover</button>':'')+
-      '</div><div id="res-msg-'+x.id+'" style="font-size:12px;color:var(--txt3);margin-bottom:6px"></div>';
+    h+='<div style="font-size:11px;color:var(--txt3);margin:4px 0">Evidência do resultado (opcional) — '+lista.length+'/'+MIDIA_MAX_QTD+' arquivos · '+fmtMB(midiasTotalMB(lista))+' de '+MIDIA_MAX_MB+' MB</div>';
+    if(lista.length<MIDIA_MAX_QTD) h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">'+
+      '<label style="'+st+'">📷 Tirar foto/vídeo<input type="file" accept="image/*,video/*" capture="environment" style="display:none" data-xid="'+x.id+'" onchange="anexarResultadoDefeito(this)"></label>'+
+      '<label style="'+st+'">📎 Escolher arquivos<input type="file" accept="image/*,video/*" multiple style="display:none" data-xid="'+x.id+'" onchange="anexarResultadoDefeito(this)"></label>'+
+    '</div>';
+    h+='<div id="res-msg-'+x.id+'" style="font-size:12px;color:var(--txt3);margin-bottom:6px"></div>';
   }
   return h;
 }
-function _resultadoSalvar(id,url,tipo){
+function _resultadoSalvar(id,lista){
   var x=chamados.find(function(c){return c.id===id;});
-  var upd={resultadoUrl:url,resultadoTipo:tipo,resultadoEm:url?firebase.firestore.FieldValue.serverTimestamp():null};
+  var pri=lista[0]||null;
+  var upd={resultados:lista,resultadoUrl:pri?pri.url:'',resultadoTipo:pri?pri.tipo:'',resultadoEm:lista.length?firebase.firestore.FieldValue.serverTimestamp():null};
   return db.collection('chamados').doc(id).update(upd).then(function(){
-    if(x){x.resultadoUrl=url;x.resultadoTipo=tipo;
-      if(x.visibilidade==='publico') db.collection('chamados_publicos').doc(id).update({resultadoUrl:url,resultadoTipo:tipo}).catch(function(){});
+    if(x){x.resultados=lista;x.resultadoUrl=upd.resultadoUrl;x.resultadoTipo=upd.resultadoTipo;
+      if(x.visibilidade==='publico') db.collection('chamados_publicos').doc(id).update({resultados:lista.map(function(m){return {url:m.url,tipo:m.tipo};}),resultadoUrl:upd.resultadoUrl,resultadoTipo:upd.resultadoTipo}).catch(function(){});
       var slot=document.getElementById('res-slot-'+id);if(slot) slot.innerHTML=resultadoDefeitoHtml(x);
     }
   });
 }
 function anexarResultadoDefeito(input){
-  var id=input.getAttribute('data-xid'),file=input.files[0];
-  if(!file||!id) return;
+  var id=input.getAttribute('data-xid'),files=Array.prototype.slice.call(input.files||[]);
+  if(!files.length||!id) return;
+  var x=chamados.find(function(c){return c.id===id;});if(!x) return;
+  var atual=getMidias(x,'resultados').slice();
+  var err=validarMidias(atual,files);
+  if(err){alert(err);input.value='';return;}
   var msg=document.getElementById('res-msg-'+id);
-  if(file.size>30*1024*1024){alert('Arquivo muito grande (máx. 30MB).');input.value='';return;}
-  if(msg) msg.textContent='⏳ Enviando '+(file.type.indexOf('video')===0?'vídeo':'foto')+'...';
-  var form=new FormData();form.append('file',file);form.append('upload_preset','pafrestaizabel');
-  fetch('https://api.cloudinary.com/v1_1/odiwvd9n/auto/upload',{method:'POST',body:form})
-    .then(function(r){return r.json();})
-    .then(function(data){
-      if(!data.secure_url) throw new Error('falha no envio');
-      return _resultadoSalvar(id,data.secure_url,data.resource_type);
-    }).catch(function(e){
-      var m=document.getElementById('res-msg-'+id);if(m){m.style.color='var(--bad)';m.textContent='Erro ao enviar: '+e.message;}
-    });
+  if(msg){msg.style.color='var(--txt3)';msg.textContent='⏳ Enviando '+files.length+' arquivo(s)...';}
+  var novos=[];
+  enviarMidiasEmSequencia(files,novos).then(function(){return _resultadoSalvar(id,atual.concat(novos));})
+    .catch(function(e){var m=document.getElementById('res-msg-'+id);if(m){m.style.color='var(--bad)';m.textContent='Erro ao enviar: '+e.message;}});
+  input.value='';
 }
-function removerResultadoDefeito(id){
-  if(!confirm('Remover a foto/vídeo do resultado deste defeito?')) return;
-  _resultadoSalvar(id,'','').catch(function(e){alert('Erro: '+e.message);});
+function removerResultadoDefeito(id,idx){
+  if(!confirm('Remover este arquivo do resultado do defeito?')) return;
+  var x=chamados.find(function(c){return c.id===id;});if(!x) return;
+  var l=getMidias(x,'resultados').slice();l.splice(idx,1);
+  _resultadoSalvar(id,l).catch(function(e){alert('Erro: '+e.message);});
+}
+function renderPreviewPend(){
+  var pv=document.getElementById('midia-preview-defeito');if(!pv) return;
+  if(!midiasPend.length){pv.innerHTML='';return;}
+  pv.innerHTML='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px">'+midiasPend.map(function(m,i){return midiaThumbHtml(m,110,'<button type="button" onclick="removerMidiaDefeitoIdx('+i+')" style="position:absolute;top:-8px;right:-8px;background:#c0392b;color:#fff;border:none;border-radius:50%;width:24px;height:24px;cursor:pointer">✕</button>');}).join('')+'</div>'+
+    '<div style="font-size:11px;color:var(--txt3)">'+midiasPend.length+'/'+MIDIA_MAX_QTD+' arquivos · '+fmtMB(midiasTotalMB(midiasPend))+' de '+MIDIA_MAX_MB+' MB</div>';
 }
 function selecionarMidiaDefeito(input){
-  var file=input.files[0];
-  if(!file) return;
-  var maxMB=30;
-  if(file.size>maxMB*1024*1024){
-    alert('Arquivo muito grande (máx. '+maxMB+'MB).');
-    input.value='';
-    return;
-  }
-  var preview=document.getElementById('midia-preview-defeito');
-  var ehVideo=file.type.indexOf('video')===0;
-  preview.innerHTML='<div style="font-size:12px;color:var(--txt3)">⏳ Enviando '+(ehVideo?'vídeo':'foto')+'...</div>';
-  var form=new FormData();
-  form.append('file',file);
-  form.append('upload_preset','pafrestaizabel');
-  fetch('https://api.cloudinary.com/v1_1/odiwvd9n/auto/upload',{method:'POST',body:form})
-    .then(function(r){return r.json();})
-    .then(function(data){
-      if(data.secure_url){
-        midiaDefeitoPendente={url:data.secure_url,tipo:data.resource_type};
-        var isVideo=data.resource_type==='video';
-        preview.innerHTML='<div style="position:relative;display:inline-block">'+
-          (isVideo?'<video src="'+data.secure_url+'" style="max-width:160px;max-height:160px;border-radius:8px" controls></video>':'<img src="'+data.secure_url+'" style="max-width:160px;max-height:160px;border-radius:8px;object-fit:cover">')+
-          '<button onclick="removerMidiaDefeito()" style="position:absolute;top:-8px;right:-8px;background:#c0392b;color:#fff;border:none;border-radius:50%;width:24px;height:24px;cursor:pointer">✕</button>'+
-        '</div>';
-      } else {
-        preview.innerHTML='<div style="font-size:12px;color:var(--bad)">Erro ao enviar arquivo.</div>';
-      }
-    }).catch(function(e){
-      preview.innerHTML='<div style="font-size:12px;color:var(--bad)">Erro ao enviar: '+e.message+'</div>';
-    });
+  var files=Array.prototype.slice.call(input.files||[]);
+  if(!files.length) return;
+  var err=validarMidias(midiasPend,files);
+  if(err){alert(err);input.value='';return;}
+  var pv=document.getElementById('midia-preview-defeito');
+  var antes=pv?pv.innerHTML:'';
+  if(pv) pv.innerHTML=antes+'<div style="font-size:12px;color:var(--txt3)">⏳ Enviando '+files.length+' arquivo(s)...</div>';
+  var novos=[];
+  enviarMidiasEmSequencia(files,novos).then(function(){midiasPend=midiasPend.concat(novos);renderPreviewPend();})
+    .catch(function(e){midiasPend=midiasPend.concat(novos);renderPreviewPend();if(pv) pv.insertAdjacentHTML('beforeend','<div style="font-size:12px;color:var(--bad)">Erro ao enviar: '+e.message+'</div>');});
+  input.value='';
 }
+function removerMidiaDefeitoIdx(i){midiasPend.splice(i,1);renderPreviewPend();}
 function removerMidiaDefeito(){
-  midiaDefeitoPendente=null;
-  var preview=document.getElementById('midia-preview-defeito');
-  if(preview) preview.innerHTML='';
+  midiasPend=[];renderPreviewPend();
   document.querySelectorAll('#pg-defeitos input[type="file"]').forEach(function(i){i.value='';});
 }
 function catOutroToggle(){
@@ -2558,8 +2576,9 @@ function registrar(){
     unidade:u.unidade||'',
     uid:u.uid||'',
     celular:u.celular||'',
-    midiaUrl:midiaDefeitoPendente?midiaDefeitoPendente.url:'',
-    midiaTipo:midiaDefeitoPendente?midiaDefeitoPendente.tipo:'',
+    midiaUrl:midiasPend[0]?midiasPend[0].url:'',
+    midiaTipo:midiasPend[0]?midiasPend[0].tipo:'',
+    midias:midiasPend.map(function(m){return {url:m.url,tipo:m.tipo,tam:m.tam||0};}),
     visibilidade:vis,
     criadoEm:firebase.firestore.FieldValue.serverTimestamp()
   };
@@ -2584,7 +2603,7 @@ function registrar(){
       '📝 Descrição':desc,
       '👤 Aberto por':(u.nome||'—')+' — '+(ehFuncaoPortal(u.tipo)?u.tipo:aptoRotulo(u.unidade||'')),
       '👁️ Visibilidade':vis==='publico'?'Público (todos os moradores veem)':'Privado (só o morador e a administração)',
-      '📷 Foto/vídeo':chamado.midiaUrl||'Sem anexo',
+      '📷 Foto/vídeo':(chamado.midias&&chamado.midias.length?chamado.midias.map(function(m){return m.url;}).join('  '):(chamado.midiaUrl||'Sem anexo')),
       '🕒 Data e hora':_agC.toLocaleDateString('pt-BR')+' às '+_agC.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),
       '🔗 Abrir no portal':PORTAL_URL+'?ir=defeitos&id='+chamado.id
     });
@@ -2743,7 +2762,7 @@ function renderChamados(){
         '</div>'+
         '<div id="corpo-cham-'+x.id+'" style="display:none;margin-top:8px">'+
           '<div style="font-size:13px;color:var(--txt2);margin-bottom:6px;white-space:pre-wrap">'+escHtml(x.desc)+'</div>'+
-          (x.midiaUrl?(x.midiaTipo==='video'?'<video src="'+x.midiaUrl+'" controls style="max-width:220px;max-height:220px;border-radius:8px;margin-bottom:8px;display:block"></video>':'<a href="'+x.midiaUrl+'" target="_blank"><img src="'+x.midiaUrl+'" style="max-width:220px;max-height:220px;border-radius:8px;margin-bottom:8px;object-fit:cover;display:block"></a>'):'')+
+          midiasHtml(getMidias(x,'midias'))+
           '<div id="res-slot-'+x.id+'">'+resultadoDefeitoHtml(x)+'</div>'+
           '<div style="font-size:11px;color:var(--txt3);margin-bottom:8px">'+escHtml(x.data)+(x.usuario?' · '+escHtml(x.usuario):'')+'</div>'+
           (!adminLogado?'<div style="margin-bottom:8px"><button data-xid="'+x.id+'" onclick="alterarVisibilidade(this.dataset.xid)" style="font-size:11px;padding:3px 8px;border-radius:6px;border:1px solid var(--border);background:transparent;color:var(--txt2);cursor:pointer">'+(x.visibilidade==='publico'?'🔒 Tornar privado':'🌐 Tornar público')+'</button></div>':'')+
