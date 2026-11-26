@@ -5182,5 +5182,45 @@ window.addEventListener('beforeinstallprompt',function(e){
 (function(){var w=document.querySelector('.nav-wrap');if(!w)return;
 w.addEventListener('wheel',function(e){if(w.scrollWidth<=w.clientWidth)return;var d=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY;if(!d)return;w.scrollLeft+=d;e.preventDefault();},{passive:false});})();
 </script>
+<script>
+// Padrão de telefone do portal: (19) 99999-9999 — ajusta sozinho ao digitar, colar ou sair do campo
+(function(){
+function ehTel(el){
+  if(!el||el.tagName!=='INPUT')return false;
+  var t=(el.type||'').toLowerCase();if(t==='tel')return true;
+  if(t!=='text'&&t!=='')return false;
+  var id=el.id||'',nm=el.name||'',ph=el.placeholder||'';
+  return /(^|[-_])(tel|cel|fone)$/i.test(id)||/celular|telefone/i.test(id+' '+nm)||/^(telefone|celular)/i.test(ph);
+}
+window.fmtTelefone=function(v,parcial){
+  var s=String(v==null?'':v).trim();if(!s)return s;
+  if(/[A-Za-zÀ-ÿ]/.test(s))return s;
+  var d=s.replace(/\D/g,'');if(!d)return s;
+  if(/^0(800|300|500)/.test(d))return s;
+  if(d.length>11&&d.slice(0,2)==='55')d=d.slice(2);
+  if(d.length>11&&d.charAt(0)==='0')d=d.replace(/^0+/,'');
+  if(d.length>11)return s;
+  if(parcial){
+    if(d.length<10)return s;
+    if(d.length===10)return '('+d.slice(0,2)+') '+d.slice(2,6)+'-'+d.slice(6);
+    return '('+d.slice(0,2)+') '+d.slice(2,7)+'-'+d.slice(7);
+  }
+  if(d.length===8||d.length===9)d='19'+d;
+  if(d.length===11)return '('+d.slice(0,2)+') '+d.slice(2,7)+'-'+d.slice(7);
+  if(d.length===10)return '('+d.slice(0,2)+') '+d.slice(2,6)+'-'+d.slice(6);
+  return s;
+};
+document.addEventListener('input',function(e){
+  var el=e.target;if(!ehTel(el))return;
+  if(e.inputType&&e.inputType.indexOf('delete')===0)return;
+  if(el.selectionStart!=null&&el.selectionStart!==el.value.length)return;
+  var f=window.fmtTelefone(el.value,true);if(f!==el.value)el.value=f;
+},true);
+document.addEventListener('change',function(e){
+  var el=e.target;if(!ehTel(el))return;
+  var f=window.fmtTelefone(el.value,false);if(f!==el.value)el.value=f;
+},true);
+})();
+</script>
 </body>
 </html>
