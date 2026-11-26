@@ -2139,7 +2139,7 @@ function renderChamadosPublicos(){
   if(!sec||!el) return;
   if(adminLogado||!chamadosPublicos.length){sec.style.display='none';return;}
   sec.style.display='block';
-  var stBadge={Aberto:'bad','Em análise':'warn','Em Andamento':'blue',Resolvido:'ok'};
+  var stBadge={Aberto:'bad','Em análise':'warn','Em Orçamento':'warn','Aguardando Fornecedor':'gray','Em Andamento':'blue',Resolvido:'ok'};
   el.innerHTML=chamadosPublicos.map(function(x){
     return '<div class="chamado" style="display:block;padding:10px 0">'+
       '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'+
@@ -2156,8 +2156,8 @@ function renderChamadosPublicos(){
 
 // ===== Resumo e relatório de defeitos por categoria (admin) =====
 var NOME_COND_REL='Altos Santa Izabel';
-var RS_STATUS=['Aberto','Em análise','Em Andamento','Resolvido'];
-var RS_STATUS_ROT={'Aberto':'Abertos','Em análise':'Em análise','Em Andamento':'Em andamento','Resolvido':'Resolvidos'};
+var RS_STATUS=['Aberto','Em análise','Em Orçamento','Aguardando Fornecedor','Em Andamento','Resolvido'];
+var RS_STATUS_ROT={'Aberto':'Abertos','Em análise':'Em análise','Em Orçamento':'Em orçamento','Aguardando Fornecedor':'Aguardando fornecedor','Em Andamento':'Em andamento','Resolvido':'Resolvidos'};
 var rsInit=false,rsCarregado=false,rsToken=0,rsUltimo=null;
 
 function rsVal(id){var e=document.getElementById(id);return e?e.value:'';}
@@ -2214,7 +2214,7 @@ function resumoDefeitos(lista){
   var cats={};
   lista.forEach(function(x){
     var c=x.cat||'Outro';
-    var o=cats[c]||(cats[c]={cat:c,total:0,'Aberto':0,'Em análise':0,'Em Andamento':0,'Resolvido':0,'Alto':0,'Médio':0,'Baixo':0});
+    var o=cats[c]||(cats[c]={cat:c,total:0,'Aberto':0,'Em análise':0,'Em Orçamento':0,'Aguardando Fornecedor':0,'Em Andamento':0,'Resolvido':0,'Alto':0,'Médio':0,'Baixo':0});
     o.total++;
     if(RS_STATUS.indexOf(x.status)>=0) o[x.status]++;
     o[sevDe(x)]++;
@@ -2327,7 +2327,7 @@ function gerarRelatorioDefeitos(){
     '<div class="sub">Período: <b>'+escHtml(p.rot)+'</b> (data de abertura) · Gerado em '+rsFmt(new Date())+'</div>'+
     '<div class="cards"><div class="card">Total<b>'+tot+'</b></div><div class="card">Em aberto<b>'+abertos+'</b></div><div class="card">Resolvidos<b>'+resolvidos+'</b></div><div class="card">Severidade alta<b>'+alto+'</b></div></div>'+
     '<h2>Por categoria</h2>'+
-    '<table><thead><tr><th>Categoria</th><th>Total</th><th>%</th><th>Abertos</th><th>Em análise</th><th>Em andamento</th><th>Resolvidos</th><th>Alto</th><th>Médio</th><th>Baixo</th></tr></thead><tbody>'+linhasCat+linhaTot+'</tbody></table>'+
+    '<table><thead><tr><th>Categoria</th><th>Total</th><th>%</th><th>Abertos</th><th>Em análise</th><th>Em orçamento</th><th>Aguard. fornecedor</th><th>Em andamento</th><th>Resolvidos</th><th>Alto</th><th>Médio</th><th>Baixo</th></tr></thead><tbody>'+linhasCat+linhaTot+'</tbody></table>'+
     (detalhe?'<h2>Lista detalhada</h2><table><thead><tr><th>Data</th><th>Local</th><th>Categoria</th><th>Severidade</th><th>Status</th><th>Descrição</th></tr></thead><tbody>'+linhasDet+'</tbody></table>':'')+
     '<div class="rod">Portal Altos Santa Izabel · PAFRE GESTÃO &amp; TECNOLOGIA</div>'+
     '</body></html>';
@@ -2641,10 +2641,12 @@ function renderChamados(){
   document.getElementById('cnt-re').textContent=re;
   var el=document.getElementById('lista-chamados');
   if(!chamados.length){el.innerHTML='<div style="color:var(--txt3);font-size:13px;padding:8px 0">Nenhum chamado registrado.</div>';return;}
-  var stBadge={Aberto:'bad','Em análise':'warn','Em Andamento':'blue',Resolvido:'ok'};
+  var stBadge={Aberto:'bad','Em análise':'warn','Em Orçamento':'warn','Aguardando Fornecedor':'gray','Em Andamento':'blue',Resolvido:'ok'};
   var grupos=[
     {label:'🔴 Aberto',key:'Aberto',aberto:true},
     {label:'🟡 Em Análise',key:'Em análise',aberto:true},
+    {label:'🟠 Em Orçamento',key:'Em Orçamento',aberto:true},
+    {label:'🟣 Aguardando Fornecedor',key:'Aguardando Fornecedor',aberto:true},
     {label:'🔵 Em Andamento',key:'Em Andamento',aberto:true},
     {label:'🟢 Resolvido',key:'Resolvido',aberto:false}
   ];
@@ -2665,7 +2667,7 @@ function renderChamados(){
         '</div>';
       }).join('');
       var statusBtns='<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">'+
-        ['Aberto','Em análise','Em Andamento','Resolvido'].map(function(s){
+        ['Aberto','Em análise','Em Orçamento','Aguardando Fornecedor','Em Andamento','Resolvido'].map(function(s){
           return '<button data-id="'+x.id+'" data-st="'+s+'" onclick="atualizarStatus(this.dataset.id,this.dataset.st)" style="font-size:11px;padding:3px 8px;border-radius:6px;border:1px solid var(--border);background:'+(x.status===s?'var(--azul)':'transparent')+';color:'+(x.status===s?'#fff':'var(--txt2)')+';cursor:pointer">'+s+'</button>';
         }).join('')+
       '</div>';
