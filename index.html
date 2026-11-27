@@ -2143,16 +2143,29 @@ function renderChamadosPublicos(){
   sec.style.display='block';
   var stBadge={Aberto:'bad','Em análise':'warn','Em Orçamento':'warn','Aguardando Fornecedor':'gray','Em Andamento':'blue',Resolvido:'ok'};
   el.innerHTML=chamadosPublicos.map(function(x){
+    var d=x.desc||'';
+    var res=getMidias(x,'resultados');
     return '<div class="chamado" style="display:block;padding:10px 0">'+
-      '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'+
-        '<span style="font-weight:600;font-size:13px">'+escHtml(x.cat)+' — '+escHtml(x.apto)+'</span>'+
-        '<span class="badge '+(stBadge[x.status]||'gray')+'" style="font-size:10px">'+escHtml(x.status)+'</span>'+
-        '<span class="badge '+SEV_INFO[sevDe(x)].cls+'" style="font-size:10px">'+SEV_INFO[sevDe(x)].ico+' '+sevDe(x)+'</span>'+
+      '<div onclick="toggleChamadoItem(\''+x.id+'\')" style="cursor:pointer">'+
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">'+
+          '<div style="flex:1;min-width:0">'+
+            '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'+
+              '<span style="font-weight:600;font-size:13px">'+escHtml(x.cat)+' — '+escHtml(x.apto)+'</span>'+
+              '<span class="badge '+(stBadge[x.status]||'gray')+'" style="font-size:10px">'+escHtml(x.status)+'</span>'+
+              '<span class="badge '+SEV_INFO[sevDe(x)].cls+'" style="font-size:10px">'+SEV_INFO[sevDe(x)].ico+' '+sevDe(x)+'</span>'+
+              (res.length?'<span class="badge ok" style="font-size:10px">✅ Com resultado</span>':'')+
+            '</div>'+
+            '<div style="font-size:12px;color:var(--txt3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+escHtml(d.length>70?d.substring(0,70)+'…':d)+'</div>'+
+          '</div>'+
+          '<span id="chev-cham-'+x.id+'" style="color:var(--azul);font-size:11px;font-weight:600;white-space:nowrap;flex-shrink:0">Leia mais ›</span>'+
+        '</div>'+
       '</div>'+
-      '<div style="font-size:13px;color:var(--txt2);margin:4px 0;white-space:pre-wrap">'+escHtml(x.desc)+'</div>'+
-      midiasHtml(getMidias(x,'midias'))+
-      (getMidias(x,'resultados').length?'<div style="font-size:11px;font-weight:700;color:var(--ok);margin:6px 0 4px">✅ Resultado da manutenção</div>'+midiasHtml(getMidias(x,'resultados')):'')+
-      '<div style="font-size:11px;color:var(--txt3)">'+escHtml(x.data||'')+(x.usuario?' · '+escHtml(x.usuario):'')+(x.unidade?' · '+escHtml(aptoRotulo(x.unidade,1)):'')+'</div>'+
+      '<div id="corpo-cham-'+x.id+'" style="display:none;margin-top:8px">'+
+        '<div style="font-size:13px;color:var(--txt2);margin:0 0 6px;white-space:pre-wrap">'+escHtml(d)+'</div>'+
+        midiasHtml(getMidias(x,'midias'))+
+        (res.length?'<div style="font-size:11px;font-weight:700;color:var(--ok);margin:6px 0 4px">✅ Resultado da manutenção</div>'+midiasHtml(res):'')+
+        '<div style="font-size:11px;color:var(--txt3)">'+escHtml(x.data||'')+(x.usuario?' · '+escHtml(x.usuario):'')+(x.unidade?' · '+escHtml(aptoRotulo(x.unidade,1)):'')+'</div>'+
+      '</div>'+
     '</div>';
   }).join('');
 }
