@@ -338,10 +338,21 @@ textarea.fi{height:75px;resize:vertical}
 <!-- DEFEITOS -->
 <div id="pg-defeitos" class="pg">
   <div class="alert bad" id="alerta-alto-def" style="display:none"></div>
+  <div id="def-filtro-box"></div>
+  <div class="sec" id="def-geral-tit">Geral do condomínio</div>
+  <div id="def-geral-nota" style="font-size:11px;color:var(--txt3);margin:-4px 0 8px"></div>
   <div class="metrics">
-    <div class="mc"><div class="mc-lbl">Abertos</div><div class="mc-val bad" id="cnt-ab">0</div></div>
-    <div class="mc"><div class="mc-lbl">Em análise</div><div class="mc-val warn" id="cnt-an">0</div></div>
-    <div class="mc"><div class="mc-lbl">Resolvidos</div><div class="mc-val ok" id="cnt-re">0</div></div>
+    <div class="mc"><div class="mc-lbl">Abertos</div><div class="mc-val bad" id="g-ab">0</div></div>
+    <div class="mc"><div class="mc-lbl">Em análise / andamento</div><div class="mc-val warn" id="g-and">0</div></div>
+    <div class="mc"><div class="mc-lbl">Resolvidos</div><div class="mc-val ok" id="g-re">0</div></div>
+  </div>
+  <div id="def-meus-box" style="display:none">
+    <div class="sec">Meus defeitos</div>
+    <div class="metrics">
+      <div class="mc"><div class="mc-lbl">Abertos</div><div class="mc-val bad" id="m-ab">0</div></div>
+      <div class="mc"><div class="mc-lbl">Em análise / andamento</div><div class="mc-val warn" id="m-and">0</div></div>
+      <div class="mc"><div class="mc-lbl">Resolvidos</div><div class="mc-val ok" id="m-re">0</div></div>
+    </div>
   </div>
   <div id="def-resumo" style="display:none">
     <div class="sec">Resumo por categoria</div>
@@ -2083,7 +2094,7 @@ var chamados=[];
 
 function carregarChamados(){
   var u=JSON.parse(localStorage.getItem('asi_usuario')||'{}');
-  var query=db.collection('chamados').orderBy('criadoEm','desc').limit(50);
+  var query=db.collection('chamados').orderBy('criadoEm','desc').limit(300);
   // Morador ve apenas os chamados que ele mesmo abriu (regra do Firestore exige uid)
   if(!adminLogado){
     query=db.collection('chamados').where('uid','==',u.uid||'').limit(50);
@@ -2103,7 +2114,7 @@ function carregarChamados(){
 }
 
 // ===== Defeitos públicos (cópia sem chat e sem celular em chamados_publicos) =====
-var chamadosPublicos=[];
+var chamadosPublicos=[],chamadosPublicosTodos=[];
 
 function espelharChamadoPublico(c){
   var u=JSON.parse(localStorage.getItem('asi_usuario')||'{}');
@@ -2120,10 +2131,11 @@ function carregarChamadosPublicos(){
   var sec=document.getElementById('sec-publicos');
   if(adminLogado){if(sec) sec.style.display='none';return;}
   var u=JSON.parse(localStorage.getItem('asi_usuario')||'{}');
-  db.collection('chamados_publicos').limit(100).get().then(function(snap){
-    chamadosPublicos=[];
+  db.collection('chamados_publicos').limit(300).get().then(function(snap){
+    chamadosPublicos=[];chamadosPublicosTodos=[];
     snap.forEach(function(doc){
       var d=Object.assign({id:doc.id},doc.data());
+      chamadosPublicosTodos.push(d);
       if(d.uid!==u.uid) chamadosPublicos.push(d);
     });
     chamadosPublicos.sort(function(a,b){
@@ -2131,10 +2143,70 @@ function carregarChamadosPublicos(){
       var tb=b.criadoEm&&b.criadoEm.toDate?b.criadoEm.toDate():new Date(0);
       return tb-ta;
     });
-    renderChamadosPublicos();
+    renderChamadosPublicos();atualizarResumoDefeitosTopo();
   }).catch(function(e){console.log('Erro defeitos públicos:',e);});
 }
 
+// ===== Período do painel de Defeitos (lembra a última escolha de cada usuário neste aparelho) =====
+var DEF_PER_OPTS=[['tudo','Tudo (sem filtro)'],['mes','Este mês'],['30d','Últimos 30 dias'],['3m','Últimos 3 meses'],['6m','Últimos 6 meses'],['ano','Este ano'],['custom','Escolher datas']];
+function defPerKey(){var u=JSON.parse(localStorage.getItem('asi_usuario')||'{}');return 'asi_def_periodo_'+(u.uid||'x');}
+function defPerGet(){try{var v=JSON.parse(localStorage.getItem(defPerKey())||'null');if(v&&v.modo) return v;}catch(e){}return {modo:'tudo',de:'',ate:''};}
+function defPerSet(v){try{localStorage.setItem(defPerKey(),JSON.stringify(v));}catch(e){}}
+function defPerRange(){
+  var p=defPerGet(),h=new Date(),ini=null,fim=null;
+  if(p.modo==='mes') ini=new Date(h.getFullYear(),h.getMonth(),1);
+  else if(p.modo==='30d') ini=new Date(h.getFullYear(),h.getMonth(),h.getDate()-29);
+  else if(p.modo==='3m') ini=new Date(h.getFullYear(),h.getMonth()-2,1);
+  else if(p.modo==='6m') ini=new Date(h.getFullYear(),h.getMonth()-5,1);
+  else if(p.modo==='ano') ini=new Date(h.getFullYear(),0,1);
+  else if(p.modo==='custom'){ini=rsData(p.de);fim=rsData(p.ate);if(fim) fim=new Date(fim.getFullYear(),fim.getMonth(),fim.getDate(),23,59,59,999);}
+  return {ini:ini,fim:fim};
+}
+function defNoPeriodo(x){
+  var r=defPerRange();if(!r.ini&&!r.fim) return true;
+  var d=dataChamado(x);if(!d) return false;
+  if(r.ini&&d<r.ini) return false;
+  if(r.fim&&d>r.fim) return false;
+  return true;
+}
+function defFiltroRender(){
+  var box=document.getElementById('def-filtro-box');if(!box) return;
+  var p=defPerGet(),cs='padding:7px 9px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit';
+  box.innerHTML='<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px"><span style="font-size:12px;color:var(--txt3)">📅 Período (pela data de abertura):</span>'+
+    '<select id="def-per" onchange="defFiltroMudou()" style="'+cs+'">'+DEF_PER_OPTS.map(function(o){return '<option value="'+o[0]+'"'+(p.modo===o[0]?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select>'+
+    '<span style="display:'+(p.modo==='custom'?'inline-flex':'none')+';gap:6px;align-items:center"><input type="date" id="def-per-de" value="'+escHtml(p.de||'')+'" onchange="defFiltroMudou()" style="'+cs+'"><span style="font-size:12px;color:var(--txt3)">até</span><input type="date" id="def-per-ate" value="'+escHtml(p.ate||'')+'" onchange="defFiltroMudou()" style="'+cs+'"></span></div>';
+}
+function defFiltroMudou(){
+  var sel=document.getElementById('def-per'),de=document.getElementById('def-per-de'),ate=document.getElementById('def-per-ate');
+  defPerSet({modo:sel?sel.value:'tudo',de:de?de.value:'',ate:ate?ate.value:''});
+  defFiltroRender();atualizarResumoDefeitosTopo();renderChamados();renderChamadosPublicos();
+}
+function _defContar(l){
+  var c={ab:0,and:0,re:0};
+  l.forEach(function(x){
+    if(x.status==='Aberto') c.ab++;
+    else if(x.status==='Resolvido') c.re++;
+    else c.and++;
+  });
+  return c;
+}
+function atualizarResumoDefeitosTopo(){
+  var u=JSON.parse(localStorage.getItem('asi_usuario')||'{}'),base;
+  if(adminLogado) base=chamados;
+  else{
+    var m={};(chamadosPublicosTodos||[]).forEach(function(c){m[c.id]=c;});chamados.forEach(function(c){m[c.id]=c;});
+    base=Object.keys(m).map(function(k){return m[k];});
+  }
+  var set=function(id,v){var e=document.getElementById(id);if(e) e.textContent=v;};
+  var g=_defContar(base.filter(defNoPeriodo));
+  set('g-ab',g.ab);set('g-and',g.and);set('g-re',g.re);
+  var nota=document.getElementById('def-geral-nota');
+  if(nota) nota.textContent=adminLogado?'Todos os defeitos do condomínio, públicos e privados.':'Defeitos públicos de todos os moradores mais os seus. Os defeitos privados de outros moradores não entram na conta.';
+  var minhas=adminLogado?chamados.filter(function(x){return x.uid===u.uid;}):chamados;
+  var box=document.getElementById('def-meus-box');
+  if(box) box.style.display=minhas.length?'block':'none';
+  if(minhas.length){var mm=_defContar(minhas.filter(defNoPeriodo));set('m-ab',mm.ab);set('m-and',mm.and);set('m-re',mm.re);}
+}
 function renderChamadosPublicos(){
   var sec=document.getElementById('sec-publicos');
   var el=document.getElementById('lista-publicos');
@@ -2142,7 +2214,9 @@ function renderChamadosPublicos(){
   if(adminLogado||!chamadosPublicos.length){sec.style.display='none';return;}
   sec.style.display='block';
   var stBadge={Aberto:'bad','Em análise':'warn','Em Orçamento':'warn','Aguardando Fornecedor':'gray','Em Andamento':'blue',Resolvido:'ok'};
-  el.innerHTML=chamadosPublicos.map(function(x){
+  var pubPer=chamadosPublicos.filter(defNoPeriodo);
+  if(!pubPer.length){el.innerHTML='<div style="color:var(--txt3);font-size:13px;padding:8px 0">Nenhum defeito público no período escolhido.</div>';return;}
+  el.innerHTML=pubPer.map(function(x){
     var d=x.desc||'';
     var res=getMidias(x,'resultados');
     return '<div class="chamado" style="display:block;padding:10px 0">'+
@@ -2717,14 +2791,10 @@ function renderChamados(){
   var rsBox=document.getElementById('def-resumo');
   if(rsBox) rsBox.style.display=adminLogado?'block':'none';
   if(adminLogado&&!rsCarregado){rsCarregado=true;atualizarResumoDefeitos();}
-  var ab=chamados.filter(function(x){return x.status==='Aberto';}).length;
-  var an=chamados.filter(function(x){return x.status==='Em análise';}).length;
-  var re=chamados.filter(function(x){return x.status==='Resolvido';}).length;
-  document.getElementById('cnt-ab').textContent=ab;
-  document.getElementById('cnt-an').textContent=an;
-  document.getElementById('cnt-re').textContent=re;
+  defFiltroRender();atualizarResumoDefeitosTopo();
   var el=document.getElementById('lista-chamados');
-  if(!chamados.length){el.innerHTML='<div style="color:var(--txt3);font-size:13px;padding:8px 0">Nenhum chamado registrado.</div>';return;}
+  var chamadosPer=chamados.filter(defNoPeriodo);
+  if(!chamadosPer.length){el.innerHTML='<div style="color:var(--txt3);font-size:13px;padding:8px 0">'+(chamados.length?'Nenhum chamado no período escolhido.':'Nenhum chamado registrado.')+'</div>';return;}
   var stBadge={Aberto:'bad','Em análise':'warn','Em Orçamento':'warn','Aguardando Fornecedor':'gray','Em Andamento':'blue',Resolvido:'ok'};
   var grupos=[
     {label:'🔴 Aberto',key:'Aberto',aberto:true},
@@ -2735,7 +2805,7 @@ function renderChamados(){
     {label:'🟢 Resolvido',key:'Resolvido',aberto:false}
   ];
   el.innerHTML=grupos.map(function(g){
-    var itens=chamados.filter(function(x){return x.status===g.key;}).sort(function(a,b){return SEV_RANK[sevDe(a)]-SEV_RANK[sevDe(b)];});
+    var itens=chamadosPer.filter(function(x){return x.status===g.key;}).sort(function(a,b){return SEV_RANK[sevDe(a)]-SEV_RANK[sevDe(b)];});
     if(!itens.length) return '';
     var rows=itens.map(function(x){
       var msgs=x.mensagens||[];
