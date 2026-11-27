@@ -2110,12 +2110,34 @@ function carregarChamados(){
     });
     renderChamados();atualizarBadgeNotif();renderNotificacoesPendentes();renderPendenciasAdmin();
     carregarChamadosPublicos();
+    if(adminLogado) resumoSincronizarAdmin(); else carregarResumoDefeitos();
   }).catch(function(e){console.log('Erro chamados:',e);});
 }
 
 // ===== Defeitos públicos (cópia sem chat e sem celular em chamados_publicos) =====
 var chamadosPublicos=[],chamadosPublicosTodos=[];
 
+// ===== Contagem de defeitos (públicos e privados), sem conteúdo: coleção chamados_resumo =====
+var chamadosResumo=null;
+function resumoDados(c){
+  return {status:c.status||'Aberto',vis:c.visibilidade==='publico'?'publico':'privado',uid:c.uid||'',data:c.data||'',
+    criadoEm:(c.criadoEm&&c.criadoEm.toDate)?c.criadoEm:firebase.firestore.FieldValue.serverTimestamp()};
+}
+function resumoSet(c){return db.collection('chamados_resumo').doc(c.id).set(resumoDados(c)).catch(function(e){console.log('resumo:',e.message);});}
+function resumoSincronizarAdmin(){
+  try{if(sessionStorage.getItem('asi_resumo_sync')==='1') return;}catch(e){}
+  if(!adminLogado||!chamados.length) return;
+  var lotes=[],b=db.batch(),n=0;
+  chamados.forEach(function(c){b.set(db.collection('chamados_resumo').doc(c.id),resumoDados(c));n++;if(n>=400){lotes.push(b.commit());b=db.batch();n=0;}});
+  if(n) lotes.push(b.commit());
+  Promise.all(lotes).then(function(){try{sessionStorage.setItem('asi_resumo_sync','1');}catch(e){}}).catch(function(e){console.log('sync resumo:',e.message);});
+}
+function carregarResumoDefeitos(){
+  db.collection('chamados_resumo').limit(1000).get().then(function(snap){
+    chamadosResumo=[];snap.forEach(function(doc){chamadosResumo.push(Object.assign({id:doc.id},doc.data()));});
+    atualizarResumoDefeitosTopo();
+  }).catch(function(e){chamadosResumo=null;console.log('resumo indisponível:',e.message);atualizarResumoDefeitosTopo();});
+}
 function espelharChamadoPublico(c){
   var u=JSON.parse(localStorage.getItem('asi_usuario')||'{}');
   return db.collection('chamados_publicos').doc(c.id).set({
@@ -2191,17 +2213,25 @@ function _defContar(l){
   return c;
 }
 function atualizarResumoDefeitosTopo(){
-  var u=JSON.parse(localStorage.getItem('asi_usuario')||'{}'),base;
+  var u=JSON.parse(localStorage.getItem('asi_usuario')||'{}'),base,completo=true;
   if(adminLogado) base=chamados;
   else{
-    var m={};(chamadosPublicosTodos||[]).forEach(function(c){m[c.id]=c;});chamados.forEach(function(c){m[c.id]=c;});
+    var m={};
+    if(chamadosResumo){chamadosResumo.forEach(function(c){m[c.id]=c;});}
+    else{completo=false;(chamadosPublicosTodos||[]).forEach(function(c){m[c.id]=c;});}
+    chamados.forEach(function(c){m[c.id]=c;});
     base=Object.keys(m).map(function(k){return m[k];});
   }
   var set=function(id,v){var e=document.getElementById(id);if(e) e.textContent=v;};
-  var g=_defContar(base.filter(defNoPeriodo));
+  var lista=base.filter(defNoPeriodo);
+  var g=_defContar(lista);
   set('g-ab',g.ab);set('g-and',g.and);set('g-re',g.re);
+  var priv=lista.filter(function(x){return x.vis?x.vis==='privado':x.visibilidade!=='publico';}).length;
   var nota=document.getElementById('def-geral-nota');
-  if(nota) nota.textContent=adminLogado?'Todos os defeitos do condomínio, públicos e privados.':'Defeitos públicos de todos os moradores mais os seus. Os defeitos privados de outros moradores não entram na conta.';
+  if(nota){
+    if(completo) nota.textContent='Todos os defeitos do condomínio: '+(lista.length-priv)+' público(s) e '+priv+' privado(s). Dos privados aparece só a quantidade, sem detalhes.';
+    else nota.textContent='Defeitos públicos de todos os moradores mais os seus. Os privados de outros moradores ainda não entram na conta.';
+  }
   var minhas=adminLogado?chamados.filter(function(x){return x.uid===u.uid;}):chamados;
   var box=document.getElementById('def-meus-box');
   if(box) box.style.display=minhas.length?'block':'none';
@@ -2528,6 +2558,7 @@ function alterarVisibilidade(id){
   if(!confirm(msg)) return;
   db.collection('chamados').doc(id).update({visibilidade:novo}).then(function(){
     x.visibilidade=novo;
+    resumoSet(x);
     if(novo==='publico') return espelharChamadoPublico(x);
     return db.collection('chamados_publicos').doc(id).delete().catch(function(){});
   }).then(function(){renderChamados();}).catch(function(e){alert('Erro: '+e.message);});
@@ -2672,6 +2703,7 @@ function registrar(){
   db.collection('chamados').add(chamado).then(function(ref){
     chamado.id=ref.id;
     if(vis==='publico') espelharChamadoPublico(chamado);
+    resumoSet(chamado);
     chamados.unshift(chamado);
     document.getElementById('f-apto').value='';
     document.getElementById('f-desc').value='';var _fo=document.getElementById('f-cat-outro');if(_fo)_fo.value='';
@@ -2749,6 +2781,7 @@ function atualizarStatus(id,novoStatus){
   db.collection('chamados').doc(id).update(update).then(function(){
     if(x){
       x.status=novoStatus;
+      resumoSet(x);
       if(x.visibilidade==='publico') db.collection('chamados_publicos').doc(id).update({status:novoStatus}).catch(function(){});
       if(notificar){x.precisaNotificar=true;x.notifTexto=update.notifTexto;}
     }
@@ -2760,6 +2793,7 @@ function atualizarStatus(id,novoStatus){
 function excluirChamado(id){
   if(!confirm('Excluir este defeito permanentemente? Esta ação não pode ser desfeita.')) return;
   db.collection('chamados_publicos').doc(id).delete().catch(function(){});
+  db.collection('chamados_resumo').doc(id).delete().catch(function(){});
   db.collection('chamados').doc(id).delete().then(function(){
     chamados=chamados.filter(function(x){return x.id!==id;});
     renderChamados();
