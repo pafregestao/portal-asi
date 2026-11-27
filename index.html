@@ -2558,7 +2558,7 @@ function alterarVisibilidade(id){
   if(!confirm(msg)) return;
   db.collection('chamados').doc(id).update({visibilidade:novo}).then(function(){
     x.visibilidade=novo;
-    resumoSet(x);
+    db.collection('chamados_resumo').doc(id).update({vis:novo}).catch(function(){resumoSet(x);});
     if(novo==='publico') return espelharChamadoPublico(x);
     return db.collection('chamados_publicos').doc(id).delete().catch(function(){});
   }).then(function(){renderChamados();}).catch(function(e){alert('Erro: '+e.message);});
