@@ -339,6 +339,8 @@ textarea.fi{height:75px;resize:vertical}
 <div id="pg-defeitos" class="pg">
   <div class="alert bad" id="alerta-alto-def" style="display:none"></div>
   <div id="def-filtro-box"></div>
+  <button id="btn-painel" onclick="togglePainelDefeitos()" style="width:100%;padding:11px;margin-bottom:12px;border-radius:10px;border:1px solid var(--azul);background:#fff;color:var(--azul);font-weight:700;font-size:14px;cursor:pointer;font-family:inherit">📊 Ver painel de defeitos ›</button>
+  <div id="def-painel" style="display:none"></div>
   <div class="sec" id="def-geral-tit">Geral do condomínio</div>
   <div id="def-geral-nota" style="font-size:11px;color:var(--txt3);margin:-4px 0 8px"></div>
   <div class="metrics">
@@ -2120,17 +2122,18 @@ var chamadosPublicos=[],chamadosPublicosTodos=[];
 // ===== Contagem de defeitos (públicos e privados), sem conteúdo: coleção chamados_resumo =====
 var chamadosResumo=null;
 function resumoDados(c){
-  return {status:c.status||'Aberto',vis:c.visibilidade==='publico'?'publico':'privado',uid:c.uid||'',data:c.data||'',
+  var rd=(c.resolvidoEm&&c.resolvidoEm.toDate)?c.resolvidoEm.toDate():(c.resolvidoEm instanceof Date?c.resolvidoEm:null);
+  return {status:c.status||'Aberto',vis:c.visibilidade==='publico'?'publico':'privado',uid:c.uid||'',data:c.data||'',cat:c.cat||'',severidade:sevDe(c),resolvidoEm:rd,
     criadoEm:(c.criadoEm&&c.criadoEm.toDate)?c.criadoEm:firebase.firestore.FieldValue.serverTimestamp()};
 }
 function resumoSet(c){return db.collection('chamados_resumo').doc(c.id).set(resumoDados(c)).catch(function(e){console.log('resumo:',e.message);});}
 function resumoSincronizarAdmin(){
-  try{if(sessionStorage.getItem('asi_resumo_sync')==='1') return;}catch(e){}
+  try{if(sessionStorage.getItem('asi_resumo_sync2')==='1') return;}catch(e){}
   if(!adminLogado||!chamados.length) return;
   var lotes=[],b=db.batch(),n=0;
   chamados.forEach(function(c){b.set(db.collection('chamados_resumo').doc(c.id),resumoDados(c));n++;if(n>=400){lotes.push(b.commit());b=db.batch();n=0;}});
   if(n) lotes.push(b.commit());
-  Promise.all(lotes).then(function(){try{sessionStorage.setItem('asi_resumo_sync','1');}catch(e){}}).catch(function(e){console.log('sync resumo:',e.message);});
+  Promise.all(lotes).then(function(){try{sessionStorage.setItem('asi_resumo_sync2','1');}catch(e){}}).catch(function(e){console.log('sync resumo:',e.message);});
 }
 function carregarResumoDefeitos(){
   db.collection('chamados_resumo').limit(1000).get().then(function(snap){
@@ -2212,6 +2215,89 @@ function _defContar(l){
   });
   return c;
 }
+// ===== Painel de defeitos (todos veem os totais; só números, sem conteúdo dos privados) =====
+var defListaAtual=[],defCompleto=true,painelTxt=null;
+function defPerLabel(){
+  var p=defPerGet();if(p.modo==='custom') return 'De '+(p.de||'…')+' até '+(p.ate||'…');
+  var o=DEF_PER_OPTS.filter(function(o){return o[0]===p.modo;})[0];return o?o[1]:'Tudo';
+}
+function _toD(v){return v&&v.toDate?v.toDate():(v instanceof Date?v:null);}
+function painelDados(lista){
+  var d={total:lista.length,priv:0,cats:{},sev:{'Alto':0,'Médio':0,'Baixo':0},st:{},meses:{},resN:0,resSoma:0};
+  ['Aberto','Em análise','Em Orçamento','Aguardando Fornecedor','Em Andamento','Resolvido'].forEach(function(k){d.st[k]=0;});
+  lista.forEach(function(x){
+    if(x.vis?x.vis==='privado':x.visibilidade!=='publico') d.priv++;
+    var c=x.cat||'Não informado';d.cats[c]=(d.cats[c]||0)+1;
+    d.sev[sevDe(x)]++;
+    d.st[x.status]=(d.st[x.status]||0)+1;
+    var dt=dataChamado(x);if(dt){var k=dt.getFullYear()+'-'+('0'+(dt.getMonth()+1)).slice(-2);d.meses[k]=(d.meses[k]||0)+1;}
+    if(x.status==='Resolvido'){var r=_toD(x.resolvidoEm),a=dataChamado(x);if(r&&a&&r>=a){d.resN++;d.resSoma+=(r-a)/86400000;}}
+  });
+  return d;
+}
+function _pBarras(pares,total,cor){
+  var max=pares.reduce(function(m,p){return Math.max(m,p[1]);},1);
+  return pares.map(function(p){
+    var pct=total?Math.round(p[1]/total*100):0;
+    return '<div style="display:flex;align-items:center;gap:8px;margin:5px 0;font-size:13px"><div style="width:42%;min-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+escHtml(p[0])+'">'+escHtml(p[0])+'</div>'+
+      '<div style="flex:1;background:#eceae2;border-radius:6px;height:16px;overflow:hidden"><div style="width:'+Math.max(p[1]?3:0,Math.round(p[1]/max*100))+'%;height:100%;background:'+(p[2]||cor)+'"></div></div>'+
+      '<div style="width:70px;text-align:right;font-weight:700">'+p[1]+' <span style="font-weight:400;color:#8a8a80;font-size:11px">('+pct+'%)</span></div></div>';
+  }).join('');
+}
+function painelHtml(d){
+  var cats=Object.keys(d.cats).map(function(k){return [k,d.cats[k]];}).sort(function(a,b){return b[1]-a[1];});
+  var sev=[['🔴 Alta',d.sev['Alto'],'#c0392b'],['🟡 Média',d.sev['Médio'],'#d68910'],['🟢 Baixa',d.sev['Baixo'],'#2d7a3a']];
+  var cor={'Aberto':'#c0392b','Em análise':'#d68910','Em Orçamento':'#e67e22','Aguardando Fornecedor':'#8e44ad','Em Andamento':'#2980b9','Resolvido':'#2d7a3a'};
+  var st=Object.keys(d.st).map(function(k){return [k,d.st[k],cor[k]];});
+  var ks=Object.keys(d.meses).sort();
+  if(ks.length>12) ks=ks.slice(ks.length-12);
+  var mx=ks.reduce(function(m,k){return Math.max(m,d.meses[k]);},1);
+  var meses=ks.length?'<div style="display:flex;align-items:flex-end;gap:6px;height:120px;margin-top:6px">'+ks.map(function(k){
+    var n=d.meses[k];return '<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%"><div style="font-size:11px;font-weight:700">'+n+'</div><div style="width:100%;max-width:34px;background:#1a3a5c;border-radius:4px 4px 0 0;height:'+Math.max(4,Math.round(n/mx*80))+'px"></div><div style="font-size:10px;color:#8a8a80;margin-top:3px">'+k.slice(5)+'/'+k.slice(2,4)+'</div></div>';
+  }).join('')+'</div>':'<div style="font-size:12px;color:#8a8a80">Sem defeitos no período.</div>';
+  var tempo=d.resN?(function(m){return (m<1?'menos de 1 dia':m.toFixed(1).replace('.',',')+' dias');})(d.resSoma/d.resN):'—';
+  var h4='font-size:12px;font-weight:700;color:#8a8a80;text-transform:uppercase;margin:16px 0 4px';
+  return '<div style="display:flex;gap:8px;flex-wrap:wrap">'+
+      [['Total',d.total],['Públicos',d.total-d.priv],['Privados',d.priv]].map(function(a){return '<div style="flex:1;min-width:90px;border:1px solid #e3e1d8;border-radius:10px;padding:8px 10px"><div style="font-size:11px;color:#8a8a80">'+a[0]+'</div><div style="font-size:20px;font-weight:800">'+a[1]+'</div></div>';}).join('')+
+      '<div style="flex:1;min-width:140px;border:1px solid #e3e1d8;border-radius:10px;padding:8px 10px"><div style="font-size:11px;color:#8a8a80">Tempo médio para resolver</div><div style="font-size:20px;font-weight:800">'+tempo+'</div></div></div>'+
+    (d.resN?'':'<div style="font-size:11px;color:#8a8a80;margin-top:4px">O tempo médio passa a aparecer para os defeitos resolvidos a partir de agora (antes não guardávamos a data da resolução).</div>')+
+    '<div style="'+h4+'">Por tipo de problema</div>'+_pBarras(cats,d.total,'#1a3a5c')+
+    '<div style="'+h4+'">Por severidade</div>'+_pBarras(sev,d.total,'#1a3a5c')+
+    '<div style="'+h4+'">Por situação</div>'+_pBarras(st,d.total,'#1a3a5c')+
+    '<div style="'+h4+'">Defeitos abertos por mês</div>'+meses;
+}
+function renderPainelDefeitos(){
+  var box=document.getElementById('def-painel');if(!box||box.style.display==='none') return;
+  var d=painelDados(defListaAtual||[]);
+  var adm=adminLogado?'<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button onclick="exportarPainelCSV()" style="padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:13px">⬇️ Baixar CSV</button><button onclick="exportarPainelPDF()" style="padding:8px 14px;border-radius:8px;border:none;background:#1a3a5c;color:#fff;cursor:pointer;font-size:13px">🖨️ Gerar PDF</button></div>':'';
+  var aviso=defCompleto?'':'<div style="font-size:11px;color:#b9770e;margin-bottom:6px">⚠️ Os defeitos privados de outros moradores ainda não entram nesta contagem.</div>';
+  painelTxt=d;
+  box.innerHTML='<div class="card" style="margin-bottom:12px"><div style="font-size:12px;color:var(--txt3);margin-bottom:8px">Período: <b>'+escHtml(defPerLabel())+'</b> · defeitos públicos e privados (dos privados, só a quantidade)</div>'+aviso+painelHtml(d)+adm+'</div>';
+}
+function togglePainelDefeitos(){
+  var box=document.getElementById('def-painel'),b=document.getElementById('btn-painel');if(!box) return;
+  var abrir=box.style.display==='none';
+  box.style.display=abrir?'block':'none';
+  if(b) b.textContent=abrir?'📊 Ocultar painel de defeitos ‹':'📊 Ver painel de defeitos ›';
+  renderPainelDefeitos();
+}
+function exportarPainelPDF(){
+  var d=painelTxt;if(!d) return;
+  var w=window.open('','_blank');if(!w){alert('Permita pop-ups para gerar o PDF.');return;}
+  w.document.write('<html><head><meta charset="utf-8"><title>Painel de defeitos</title><style>body{font-family:Arial,sans-serif;max-width:760px;margin:24px auto;padding:0 16px;color:#222}h1{font-size:20px;margin:0}</style></head><body>'+
+    '<h1>Painel de defeitos — '+escHtml(NOME_COND_REL)+'</h1><div style="font-size:12px;color:#666;margin:4px 0 12px">Período: '+escHtml(defPerLabel())+' · gerado em '+new Date().toLocaleDateString('pt-BR')+'</div>'+painelHtml(d)+'</body></html>');
+  w.document.close();setTimeout(function(){w.print();},400);
+}
+function exportarPainelCSV(){
+  var d=painelTxt;if(!d) return;
+  var L=['Painel de defeitos;'+NOME_COND_REL,'Período;'+defPerLabel(),'','Total;'+d.total,'Públicos;'+(d.total-d.priv),'Privados;'+d.priv,'Tempo médio de resolução (dias);'+(d.resN?(d.resSoma/d.resN).toFixed(1).replace('.',','):'sem dados'),'','Tipo de problema;Quantidade'];
+  Object.keys(d.cats).sort(function(a,b){return d.cats[b]-d.cats[a];}).forEach(function(k){L.push(k+';'+d.cats[k]);});
+  L.push('','Severidade;Quantidade','Alta;'+d.sev['Alto'],'Média;'+d.sev['Médio'],'Baixa;'+d.sev['Baixo'],'','Situação;Quantidade');
+  Object.keys(d.st).forEach(function(k){L.push(k+';'+d.st[k]);});
+  L.push('','Mês;Defeitos abertos');Object.keys(d.meses).sort().forEach(function(k){L.push(k.slice(5)+'/'+k.slice(0,4)+';'+d.meses[k]);});
+  var blob=new Blob(['﻿'+L.join('\r\n')],{type:'text/csv;charset=utf-8'});
+  var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='painel-defeitos.csv';document.body.appendChild(a);a.click();document.body.removeChild(a);
+}
 function atualizarResumoDefeitosTopo(){
   var u=JSON.parse(localStorage.getItem('asi_usuario')||'{}'),base,completo=true;
   if(adminLogado) base=chamados;
@@ -2224,6 +2310,7 @@ function atualizarResumoDefeitosTopo(){
   }
   var set=function(id,v){var e=document.getElementById(id);if(e) e.textContent=v;};
   var lista=base.filter(defNoPeriodo);
+  defListaAtual=lista;defCompleto=completo;
   var g=_defContar(lista);
   set('g-ab',g.ab);set('g-and',g.and);set('g-re',g.re);
   var priv=lista.filter(function(x){return x.vis?x.vis==='privado':x.visibilidade!=='publico';}).length;
@@ -2236,6 +2323,7 @@ function atualizarResumoDefeitosTopo(){
   var box=document.getElementById('def-meus-box');
   if(box) box.style.display=minhas.length?'block':'none';
   if(minhas.length){var mm=_defContar(minhas.filter(defNoPeriodo));set('m-ab',mm.ab);set('m-and',mm.and);set('m-re',mm.re);}
+  renderPainelDefeitos();
 }
 function renderChamadosPublicos(){
   var sec=document.getElementById('sec-publicos');
@@ -2774,6 +2862,8 @@ function atualizarStatus(id,novoStatus){
   var chk=document.getElementById('notif-off-cham-'+id);
   var notificar=!(chk&&chk.checked);
   var update={status:novoStatus};
+  if(novoStatus==='Resolvido'&&!(x&&x.status==='Resolvido')) update.resolvidoEm=firebase.firestore.FieldValue.serverTimestamp();
+  else if(novoStatus!=='Resolvido') update.resolvidoEm=null;
   if(notificar){
     update.precisaNotificar=true;
     update.notifTexto='Olá! Seu defeito "'+(x?x.cat+' — '+aptoRotulo(x.apto,1):'')+'" mudou de status para: '+novoStatus+'. Acompanhe pelo Portal Altos Santa Izabel.';
@@ -2781,6 +2871,7 @@ function atualizarStatus(id,novoStatus){
   db.collection('chamados').doc(id).update(update).then(function(){
     if(x){
       x.status=novoStatus;
+      if(update.resolvidoEm!==undefined) x.resolvidoEm=(novoStatus==='Resolvido')?new Date():null;
       resumoSet(x);
       if(x.visibilidade==='publico') db.collection('chamados_publicos').doc(id).update({status:novoStatus}).catch(function(){});
       if(notificar){x.precisaNotificar=true;x.notifTexto=update.notifTexto;}
