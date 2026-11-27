@@ -2123,17 +2123,17 @@ var chamadosPublicos=[],chamadosPublicosTodos=[];
 var chamadosResumo=null;
 function resumoDados(c){
   var rd=(c.resolvidoEm&&c.resolvidoEm.toDate)?c.resolvidoEm.toDate():(c.resolvidoEm instanceof Date?c.resolvidoEm:null);
-  return {status:c.status||'Aberto',vis:c.visibilidade==='publico'?'publico':'privado',uid:c.uid||'',data:c.data||'',cat:c.cat||'',severidade:sevDe(c),resolvidoEm:rd,
+  return {status:c.status||'Aberto',vis:c.visibilidade==='publico'?'publico':'privado',data:c.data||'',cat:c.cat||'',severidade:sevDe(c),resolvidoEm:rd,
     criadoEm:(c.criadoEm&&c.criadoEm.toDate)?c.criadoEm:firebase.firestore.FieldValue.serverTimestamp()};
 }
 function resumoSet(c){return db.collection('chamados_resumo').doc(c.id).set(resumoDados(c)).catch(function(e){console.log('resumo:',e.message);});}
 function resumoSincronizarAdmin(){
-  try{if(sessionStorage.getItem('asi_resumo_sync2')==='1') return;}catch(e){}
+  try{if(sessionStorage.getItem('asi_resumo_sync3')==='1') return;}catch(e){}
   if(!adminLogado||!chamados.length) return;
   var lotes=[],b=db.batch(),n=0;
   chamados.forEach(function(c){b.set(db.collection('chamados_resumo').doc(c.id),resumoDados(c));n++;if(n>=400){lotes.push(b.commit());b=db.batch();n=0;}});
   if(n) lotes.push(b.commit());
-  Promise.all(lotes).then(function(){try{sessionStorage.setItem('asi_resumo_sync2','1');}catch(e){}}).catch(function(e){console.log('sync resumo:',e.message);});
+  Promise.all(lotes).then(function(){try{sessionStorage.setItem('asi_resumo_sync3','1');}catch(e){}}).catch(function(e){console.log('sync resumo:',e.message);});
 }
 function carregarResumoDefeitos(){
   db.collection('chamados_resumo').limit(1000).get().then(function(snap){
