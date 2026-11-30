@@ -1335,11 +1335,21 @@ function samRenderResultados(){
   el.innerHTML=h;
 }
 function samAbrirPergunta(id){
-  samBuscaMorador='';samCatMorador='todas';
-  var b=document.getElementById('sam-busca');if(b)b.value='';
-  samRenderMorador();
   var d=document.getElementById('sam-d-'+id);
-  if(d){d.open=true;d.scrollIntoView({behavior:'smooth',block:'center'});}
+  if(!d){
+    // a pergunta não está na lista atual (busca ou assunto filtrando): limpa o filtro e redesenha
+    samBuscaMorador='';samCatMorador='todas';
+    var b=document.getElementById('sam-busca');if(b)b.value='';
+    samRenderMorador();
+    d=document.getElementById('sam-d-'+id);
+  }
+  if(!d) return;
+  d.open=true;
+  // destaque rápido para o morador ver qual resposta foi aberta
+  d.style.transition='box-shadow .3s';
+  d.style.boxShadow='0 0 0 3px var(--azul)';
+  setTimeout(function(){d.style.boxShadow='';},2000);
+  setTimeout(function(){d.scrollIntoView({behavior:'smooth',block:'center'});},60);
 }
 function samNaoAchei(){
   var termo=(samBuscaMorador||'').trim();
