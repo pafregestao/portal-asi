@@ -2513,9 +2513,12 @@ function atualizarSeveridade(id,sev){
   }).catch(function(e){alert('Erro ao alterar severidade: '+e.message);});
 }
 
+function meuUid(){try{return JSON.parse(localStorage.getItem('asi_usuario')||'{}').uid||'';}catch(e){return '';}}
 function alterarVisibilidade(id){
   var x=chamados.find(function(c){return c.id===id;});
   if(!x) return;
+  // o admin só muda a visibilidade dos defeitos que ele mesmo abriu; os dos moradores seguem a escolha de quem abriu
+  if(adminLogado&&x.uid!==meuUid()){alert('Só quem abriu o defeito pode mudar se ele é público ou privado.');return;}
   var novo=x.visibilidade==='publico'?'privado':'publico';
   var msg=novo==='publico'
     ?'Tornar este defeito PÚBLICO? Todos os moradores poderão ver a categoria, a descrição, a foto/vídeo, seu nome e sua unidade. O chat continua privado.'
@@ -2847,7 +2850,7 @@ function renderChamados(){
           midiasHtml(getMidias(x,'midias'))+
           '<div id="res-slot-'+x.id+'">'+resultadoDefeitoHtml(x)+'</div>'+
           '<div style="font-size:11px;color:var(--txt3);margin-bottom:8px">'+escHtml(x.data)+(x.usuario?' · '+escHtml(x.usuario):'')+'</div>'+
-          (!adminLogado?'<div style="margin-bottom:8px"><button data-xid="'+x.id+'" onclick="alterarVisibilidade(this.dataset.xid)" style="font-size:11px;padding:3px 8px;border-radius:6px;border:1px solid var(--border);background:transparent;color:var(--txt2);cursor:pointer">'+(x.visibilidade==='publico'?'🔒 Tornar privado':'🌐 Tornar público')+'</button></div>':'')+
+          ((!adminLogado||x.uid===meuUid())?'<div style="margin-bottom:8px"><button data-xid="'+x.id+'" onclick="alterarVisibilidade(this.dataset.xid)" style="font-size:11px;padding:3px 8px;border-radius:6px;border:1px solid var(--border);background:transparent;color:var(--txt2);cursor:pointer">'+(x.visibilidade==='publico'?'🔒 Tornar privado':'🌐 Tornar público')+'</button></div>':'')+
           (adminLogado?'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><span style="font-size:11px;color:var(--txt3)">Severidade:</span>'+['Baixo','Médio','Alto'].map(function(s){return '<button data-id="'+x.id+'" data-sev="'+s+'" onclick="atualizarSeveridade(this.dataset.id,this.dataset.sev)" style="font-size:11px;padding:3px 8px;border-radius:6px;border:1px solid var(--border);background:'+(sevDe(x)===s?(s==='Alto'?'#c0392b':'var(--azul)'):'transparent')+';color:'+(sevDe(x)===s?'#fff':'var(--txt2)')+';cursor:pointer">'+s+'</button>';}).join('')+'</div>':'')+
           (adminLogado?statusBtns:'')+
           (adminLogado?'<label style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--txt3);margin:0 0 8px;cursor:pointer"><input type="checkbox" id="notif-off-cham-'+x.id+'" style="cursor:pointer">🔕 Não notificar o morador desta vez</label>':'')+
