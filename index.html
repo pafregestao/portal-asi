@@ -686,6 +686,8 @@ var resumosFinanceiroPorAno={};
 function fmtReaisCiclo(v){return 'R$ '+(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});}
 function calcularValorAtualTotalCiclo(c){return (c.cotaOrdinaria||0)+(c.cotaFundoReserva||0);}
 function calcularSugeridoCiclo(c){return calcularValorAtualTotalCiclo(c)*(1+(c.ipca||0)/100);}
+// IPCA também sobre as despesas (padrão: ligado; c.ipcaNasDespesas===false desliga)
+function fatorIpcaDespesasCiclo(c){return (c&&c.ipcaNasDespesas===false)?1:1+((c&&c.ipca)||0)/100;}
 function opcoesCiclo(c){
   var lista=[{chave:'ipca',rotulo:'Só IPCA ('+(c.ipca||0)+'%)',valor:calcularSugeridoCiclo(c)}];
   (c.opcoes||[]).forEach(function(o,i){
@@ -759,7 +761,11 @@ function agregarDespesasOrdCiclo(resumo,c){
   var lista=Object.keys(mapa).map(function(k){
     var x=mapa[k];
     x.mesesComGasto=x.porMes.length;
-    x.mediaMensal=x.total/n;
+    x.mediaReal=x.total/n;
+    x.mediaIpca=x.mediaReal*fatorIpcaDespesasCiclo(c);
+    x.mediaMensal=x.mediaIpca;
+    var aj=(c&&c.ajustes&&c.ajustes[x.nome])||null;
+    if(aj&&typeof aj.mensal==='number'&&aj.mensal>=0){x.mediaMensal=aj.mensal;x.ajustada=true;x.ajuste=aj;}
     x.anual=x.mediaMensal*12;
     x.removidoPeriodo=x.bruto-x.total;
     x.removidoAnual=(x.removidoPeriodo/n)*12;
@@ -784,9 +790,11 @@ function moverDespesaIdx(i){
 function calcularDespesasPorGrupoCiclo(resumo,c){
   var ag=agregarDespesasOrdCiclo(resumo,c);
   if(!ag) return null;
-  var fix=0,vari=0,nf=0,nv=0,remA=0,removidos=[];
+  var fix=0,vari=0,nf=0,nv=0,remA=0,removidos=[],ajustes=[],ipcaA=0;
   ag.itens.forEach(function(it){
-    if(it.total>0.005){
+    if(it.ajustada){ajustes.push({nome:it.nome,real:it.mediaReal,base:it.mediaIpca,previsto:it.mediaMensal,difAnual:(it.mediaMensal-it.mediaIpca)*12,motivo:it.ajuste.motivo||''});}
+    if(it.total>0.005||it.ajustada){
+      if(!it.ajustada) ipcaA+=(it.mediaIpca-it.mediaReal)*12;
       if(grupoDespesaCiclo(it.nome)==='fixa'){fix+=it.anual;nf++;}else{vari+=it.anual;nv++;}
     }
     if(it.removidoPeriodo>0.005){
@@ -802,7 +810,8 @@ function calcularDespesasPorGrupoCiclo(resumo,c){
     }
   });
   removidos.sort(function(a,b){return b.anual-a.anual;});
-  return {meses:ag.meses,fixasAnual:fix,variaveisAnual:vari,nFixas:nf,nVariaveis:nv,removidoAnual:remA,removidos:removidos,ag:ag};
+  ajustes.sort(function(a,b){return Math.abs(b.difAnual)-Math.abs(a.difAnual);});
+  return {meses:ag.meses,fixasAnual:fix,variaveisAnual:vari,nFixas:nf,nVariaveis:nv,removidoAnual:remA,removidos:removidos,ajustes:ajustes,ipcaAnual:ipcaA,ag:ag};
 }
 function calcularProjecaoOrdinariaCiclo(c,resumo,valorOverride){
   var ord=resumo&&resumo.ord;
@@ -818,7 +827,7 @@ function calcularProjecaoOrdinariaCiclo(c,resumo,valorOverride){
   var receita=cotaOrdAnual+outrasAnual;
   var u=unid*12;
   return {meses:ord.meses,mesesDesp:dg.meses,cotaOrdAnual:cotaOrdAnual,reservaAnual:reservaAnual,outrasAnual:outrasAnual,receita:receita,
-    fixas:dg.fixasAnual,variaveis:dg.variaveisAnual,nFixas:dg.nFixas,nVariaveis:dg.nVariaveis,removidoAnual:dg.removidoAnual,removidos:dg.removidos,
+    fixas:dg.fixasAnual,variaveis:dg.variaveisAnual,nFixas:dg.nFixas,nVariaveis:dg.nVariaveis,removidoAnual:dg.removidoAnual,removidos:dg.removidos,ajustes:dg.ajustes,ipcaDespesasAnual:dg.ipcaAnual,ajusteAnual:dg.ajustes.reduce(function(t,a){return t+a.difAnual;},0),
     resultadoFixas:receita-dg.fixasAnual,resultadoTotal:receita-dg.fixasAnual-dg.variaveisAnual,
     cotaOrdSugerida:valor*shareOrd,
     cotaEquilibrioFixas:u>0?(dg.fixasAnual-outrasAnual)/u:0,
@@ -888,7 +897,10 @@ function fraseResumoCiclo(c,proj){
     :' Nem as contas de todo mês ficam cobertas (faltam '+f(-proj.resultadoFixas)+').';
   var s3=r<0?' Para fechar no zero, a cota ordinária precisaria ser <strong>'+f(proj.cotaEquilibrioTotal)+'</strong>; '+(varias?'esta opção prevê ':'a proposta prevê ')+f(proj.cotaOrdSugerida)+'.':'';
   var s4=proj.removidoAnual>0.5?' Já estão descontados '+f(proj.removidoAnual)+' por ano de gastos de '+c.ano+' que não se repetem em '+anoP+'.':'';
-  return s1+s2+s3+s4;
+  var comIpca=fatorIpcaDespesasCiclo(c)>1;
+  var s5a=comIpca?' As despesas foram corrigidas pelo IPCA de '+(c.ipca||0).toLocaleString('pt-BR')+'% (+'+f(proj.ipcaDespesasAnual||0)+' por ano).':'';
+  var s5=(proj.ajustes&&proj.ajustes.length)?' A previsão já considera '+proj.ajustes.length+' gasto'+(proj.ajustes.length>1?'s':'')+' que deve'+(proj.ajustes.length>1?'m':'')+' mudar em '+anoP+' ('+(proj.ajusteAnual>=0?'+':'−')+f(Math.abs(proj.ajusteAnual))+' por ano'+(comIpca?' além do IPCA':'')+').':'';
+  return s1+s2+s3+s4+s5a+s5;
 }
 function htmlOpcoesCiclo(c,resumo){
   var lista=opcoesCiclo(c),anoP=c.ano+1,f=fmtReaisCiclo;
@@ -964,7 +976,14 @@ function htmlResumoCiclo(c,resumo,acaoAposTabela){
         return '<div style="display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-top:1px solid var(--border)"><span>'+escHtml(nomeBonitoDespesa(x.nome))+(x.rotulo?' — '+escHtml(rotuloParteCurto(x.nome,x.rotulo)):'')+'</span><span style="white-space:nowrap;color:var(--txt2)">'+f(x.periodo)+' pagos em '+c.ano+'</span></div>';
       }).join('')+'</div></details>';
   }
-  return parcial+htmlOpcoesCiclo(c,resumo)+box+cards+tabela+fora+(acaoAposTabela||'')+htmlGraficoMensalCiclo(resumo)+sit;
+  var ajh='';
+  if(proj.ajustes&&proj.ajustes.length){
+    ajh='<details style="margin:-4px 0 10px"'+attrDet('ajustes'+c.ano,false)+'><summary style="font-size:12px;cursor:pointer;color:var(--azul)">Gastos que devem mudar em '+anoP+': '+(proj.ajusteAnual>=0?'+':'−')+f(Math.abs(proj.ajusteAnual))+' por ano na previsão</summary>'+
+      '<div style="margin-top:6px;font-size:12px">'+proj.ajustes.map(function(x){
+        return '<div style="padding:5px 0;border-top:1px solid var(--border)"><div style="display:flex;justify-content:space-between;gap:10px"><span>'+escHtml(nomeBonitoDespesa(x.nome))+'</span><span style="white-space:nowrap;color:var(--txt2)">'+f(x.base)+' → <strong style="color:var(--txt)">'+f(x.previsto)+'</strong>/mês</span></div>'+(x.motivo?'<div style="font-size:11px;color:var(--txt3)">'+escHtml(x.motivo)+'</div>':'')+'</div>';
+      }).join('')+'</div></details>';
+  }
+  return parcial+htmlOpcoesCiclo(c,resumo)+box+cards+tabela+fora+ajh+(acaoAposTabela||'')+htmlGraficoMensalCiclo(resumo)+sit;
 }
 function infoParcelaCiclo(desc){
   var m=(desc||'').match(/(\d+) de (\d+)/);
@@ -993,15 +1012,49 @@ function linhaPreparoItemCiclo(it,nMeses,destino,c){
     var ls=(pm.linhas||[]).map(function(l){var rm=estaRemovida(c,it.nome,chaveParteDespesa(l.d));return '<div style="color:var(--txt3);padding-left:10px'+(rm?';text-decoration:line-through;opacity:.6':'')+'">'+escHtml(l.d)+' — '+fmtReaisCiclo(l.v)+infoParcelaCiclo(l.d)+'</div>';}).join('');
     return '<div style="padding:3px 0;border-top:1px solid var(--border)"><div style="display:flex;justify-content:space-between;gap:8px"><span>'+escHtml(pm.mes)+'</span><strong>'+fmtReaisCiclo(pm.v)+'</strong></div>'+ls+'</div>';
   }).join('');
-  return '<details style="border-bottom:1px solid var(--border)">'+
+  var inpAj='border:1px solid var(--border);border-radius:6px;padding:6px 8px;font-size:12px;font-family:inherit;box-sizing:border-box';
+  var aj=it.ajustada?it.ajuste:null;
+  var formAj='<div style="background:#f0f5fb;border:1px solid #bbdefb;border-radius:8px;padding:8px 10px;margin:4px 0 8px">'+
+    '<div style="font-size:11px;font-weight:700;color:var(--azul);margin-bottom:2px">✏️ Ajustar a média para '+((c.ano||0)+1)+'</div>'+
+    '<div style="font-size:11px;color:var(--txt3);margin-bottom:6px;line-height:1.5">Média real de '+(c.ano||'')+': <strong>'+fmtReaisCiclo(it.mediaReal)+'/mês</strong>.'+(it.mediaIpca>it.mediaReal+0.005?' Previsão com IPCA: <strong>'+fmtReaisCiclo(it.mediaIpca)+'/mês</strong> (vale se você não ajustar).':'')+' Para outro valor, informe quanto você espera pagar por mês. O motivo aparece para os moradores.</div>'+
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">'+
+      '<input id="aj-m-'+idx+'" class="aj-mensal" type="number" step="0.01" min="0" inputmode="decimal" value="'+(aj?aj.mensal:'')+'" placeholder="R$ por mês (ex.: '+(it.mediaIpca||0).toFixed(2)+')" style="width:150px;'+inpAj+'">'+
+      '<input id="aj-t-'+idx+'" value="'+esc(aj?aj.motivo||'':'')+'" maxlength="140" placeholder="Motivo (ex.: reajuste na troca de síndico)" style="flex:1;min-width:180px;'+inpAj+'">'+
+      '<button onclick="salvarAjusteCiclo('+idx+')" style="font-size:12px;padding:6px 12px;border-radius:7px;border:none;background:var(--azul);color:#fff;font-weight:600;cursor:pointer">Salvar ajuste</button>'+
+      (aj?'<button onclick="removerAjusteCiclo('+idx+')" style="font-size:12px;padding:6px 12px;border-radius:7px;border:1px solid var(--border);background:#fff;cursor:pointer">Voltar à média real</button>':'')+
+    '</div></div>';
+  var chaveDet='aj'+(c.ano||'')+'_'+String(it.nome).replace(/[^a-zA-Z0-9]/g,'_');
+  return '<details style="border-bottom:1px solid var(--border)"'+attrDet(chaveDet,false)+'>'+
     '<summary style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:9px 0;cursor:pointer">'+
-      '<span style="flex:1;min-width:160px;font-size:13px;font-weight:600">'+escHtml(nomeBonitoDespesa(it.nome))+'<span style="display:block;font-size:11px;color:var(--txt3);font-weight:400">'+it.mesesComGasto+' de '+nMeses+' meses · média '+fmtReaisCiclo(it.mediaMensal)+'/mês</span></span>'+
+      '<span style="flex:1;min-width:160px;font-size:13px;font-weight:600">'+escHtml(nomeBonitoDespesa(it.nome))+(it.ajustada?' <span style="font-size:10px;font-weight:700;color:#b8630a;background:#fff3e0;border-radius:99px;padding:1px 7px">ajustada</span>':'')+'<span style="display:block;font-size:11px;color:var(--txt3);font-weight:400">'+it.mesesComGasto+' de '+nMeses+' meses · '+(it.ajustada?'média real '+fmtReaisCiclo(it.mediaReal)+' → previsto <strong style="color:var(--txt)">'+fmtReaisCiclo(it.mediaMensal)+'</strong>/mês':'média '+fmtReaisCiclo(it.mediaReal)+(it.mediaIpca>it.mediaReal+0.005?' → com IPCA <strong style="color:var(--txt)">'+fmtReaisCiclo(it.mediaIpca)+'</strong>':'')+'/mês')+'</span></span>'+
       '<span style="font-size:13px;font-weight:700;color:var(--azul);white-space:nowrap">'+fmtReaisCiclo(it.anual)+'/ano</span>'+
+      '<button onclick="event.preventDefault();event.stopPropagation();var d=this.closest(\'details\');d.open=true;var e=d.querySelector(\'.aj-mensal\');if(e){e.scrollIntoView({block:\'center\'});e.focus();}" style="font-size:11px;padding:5px 10px;border-radius:7px;border:1px solid #bbdefb;background:#f0f5fb;color:var(--azul);cursor:pointer;white-space:nowrap">✏️ Ajustar média</button>'+
       '<button onclick="event.preventDefault();event.stopPropagation();moverDespesaIdx('+idx+')" style="font-size:11px;padding:5px 10px;border-radius:7px;border:1px solid var(--border);background:#fff;cursor:pointer;white-space:nowrap">'+destino+'</button>'+
       '<button onclick="event.preventDefault();event.stopPropagation();alternarRemocaoIdx('+iRem+')" style="font-size:11px;padding:5px 10px;border-radius:7px;border:1px solid #f5c6c0;background:#fdecea;color:#c0392b;cursor:pointer;white-space:nowrap">Remover</button>'+
     '</summary>'+
-    '<div style="font-size:12px;padding:2px 0 10px 4px">'+partes+det+'</div>'+
+    '<div style="font-size:12px;padding:2px 0 10px 4px">'+formAj+partes+det+'</div>'+
   '</details>';
+}
+function alternarIpcaDespesas(ligado){
+  var c=cicloPorAno(cicloEmPreparo);
+  if(!c||!adminLogado) return;
+  c.ipcaNasDespesas=!!ligado;
+  salvarCiclosSilencioso();
+}
+function salvarAjusteCiclo(idx){
+  var it=prepLista[idx],c=cicloPorAno(cicloEmPreparo);
+  if(!it||!c||!adminLogado) return;
+  var v=parseFloat(String(document.getElementById('aj-m-'+idx).value).replace(',','.'));
+  if(isNaN(v)||v<0){alert('Informe o valor mensal previsto, em R$.');return;}
+  c.ajustes=c.ajustes||{};
+  c.ajustes[it.nome]={mensal:Math.round(v*100)/100,motivo:String(document.getElementById('aj-t-'+idx).value||'').trim()};
+  salvarCiclosSilencioso();
+}
+function removerAjusteCiclo(idx){
+  var it=prepLista[idx],c=cicloPorAno(cicloEmPreparo);
+  if(!it||!c||!adminLogado||!c.ajustes) return;
+  delete c.ajustes[it.nome];
+  salvarCiclosSilencioso();
 }
 function outrosFundosCiclo(resumo){
   var det=(resumo&&resumo.detalhes)||[];
@@ -1027,20 +1080,22 @@ function renderPreparoDespesas(ano){
   var dg=calcularDespesasPorGrupoCiclo(resumo,c);
   var voltar='<button onclick="cicloEmPreparo=null;renderCiclos()" style="font-size:12px;padding:7px 14px;border-radius:7px;border:1px solid var(--border);background:#fff;cursor:pointer;margin-bottom:12px">← Voltar aos ciclos</button>';
   var cab='<div style="font-weight:700;font-size:16px;color:var(--azul);margin-bottom:4px">Preparar despesas — '+ano+'</div>'+
-    '<div style="font-size:12px;color:var(--txt2);line-height:1.5;margin-bottom:12px"><strong>Fixa</strong> = existe todo mês, mesmo que o valor mude (água, luz, monitoramento...). <strong>Variável</strong> = só acontece quando há manutenção ou evento. Cada despesa vale a média dos meses fechados × 12, sem inflação. Toque numa despesa para ver os meses e as linhas do informe. Use <strong>→ Variável/Fixa</strong> para mudar de grupo e <strong>Remover</strong> para tirar da conta o que não vai se repetir em '+(ano+1)+'.</div>';
+    '<div style="font-size:12px;color:var(--txt2);line-height:1.5;margin-bottom:12px"><strong>Fixa</strong> = existe todo mês, mesmo que o valor mude (água, luz, monitoramento...). <strong>Variável</strong> = só acontece quando há manutenção ou evento. Cada despesa vale a média dos meses fechados × 12, corrigida pelo IPCA do ano (se a opção abaixo estiver ligada). Se você sabe que um gasto vai mudar (ex.: troca de síndico), use <strong>✏️ Ajustar média</strong> na despesa. Toque numa despesa para ver os meses e as linhas do informe. Use <strong>→ Variável/Fixa</strong> para mudar de grupo e <strong>Remover</strong> para tirar da conta o que não vai se repetir em '+(ano+1)+'.</div>';
   if(!dg) return voltar+cab+htmlAvisoCiclo('Nenhum mês de '+ano+' tem os itens da Conta Ordinária. Reenvie os PDFs 16A no Financeiro.');
   var faltam=(resumo.detalhes||[]).filter(function(m){return !(m.ord&&m.ord.itens);}).map(function(m){return m.mes;});
   var aviso=faltam.length?htmlAvisoCiclo('⚠ Usando '+dg.meses+' de '+(resumo.mesesFechados||0)+' meses. Sem os itens da Conta Ordinária: '+faltam.join(', ')+'. Reenvie esses PDFs 16A no Financeiro.'):'';
   prepLista=[];prepChaves=[];
   var ordenar=function(a,b){return b.anual-a.anual;};
-  var fixas=dg.ag.itens.filter(function(it){return it.total>0.005&&grupoDespesaCiclo(it.nome)==='fixa';}).sort(ordenar);
-  var vari=dg.ag.itens.filter(function(it){return it.total>0.005&&grupoDespesaCiclo(it.nome)!=='fixa';}).sort(ordenar);
+  var fixas=dg.ag.itens.filter(function(it){return (it.total>0.005||it.ajustada)&&grupoDespesaCiclo(it.nome)==='fixa';}).sort(ordenar);
+  var vari=dg.ag.itens.filter(function(it){return (it.total>0.005||it.ajustada)&&grupoDespesaCiclo(it.nome)!=='fixa';}).sort(ordenar);
   var cards='<div class="metrics" style="margin-bottom:12px">'+
     '<div class="mc"><div class="mc-lbl">Fixas ('+dg.nFixas+')</div><div class="mc-val">'+fmtReaisCiclo(dg.fixasAnual)+'</div><div style="font-size:11px;color:var(--txt3)">'+fmtReaisCiclo(dg.fixasAnual/12)+'/mês</div></div>'+
     '<div class="mc"><div class="mc-lbl">Variáveis ('+dg.nVariaveis+')</div><div class="mc-val">'+fmtReaisCiclo(dg.variaveisAnual)+'</div><div style="font-size:11px;color:var(--txt3)">'+fmtReaisCiclo(dg.variaveisAnual/12)+'/mês</div></div>'+
     '<div class="mc"><div class="mc-lbl">Total</div><div class="mc-val">'+fmtReaisCiclo(dg.fixasAnual+dg.variaveisAnual)+'</div><div style="font-size:11px;color:var(--txt3)">'+fmtReaisCiclo((dg.fixasAnual+dg.variaveisAnual)/12)+'/mês</div></div>'+
     (dg.removidoAnual>0.5?'<div class="mc"><div class="mc-lbl">Fora do cálculo</div><div class="mc-val">'+fmtReaisCiclo(dg.removidoAnual)+'</div><div style="font-size:11px;color:var(--txt3)">gastos que não se repetem</div></div>':'')+
   '</div>';
+  var ipcaOn=fatorIpcaDespesasCiclo(c)>1;
+  var togIpca='<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;line-height:1.4;margin:0 0 12px;cursor:pointer"><input type="checkbox" '+((c.ipcaNasDespesas!==false)?'checked ':'')+'onchange="alternarIpcaDespesas(this.checked)" style="margin-top:3px"><span><strong>Corrigir as despesas pelo IPCA do ano ('+((c.ipca||0).toLocaleString('pt-BR'))+'%)</strong><span style="display:block;font-size:11px;color:var(--txt3)">'+(c.ipcaNasDespesas===false?'Desligado: as despesas usam a média real, sem inflação.':((c.ipca||0)>0?'Ligado: a previsão de cada despesa é a média real × (1 + IPCA), como a cota. Você pode ajustar cada despesa à parte.':'Ligado, mas o IPCA do ciclo está em 0%. Informe o IPCA na tela do ciclo.'))+'</span></span></label>';
   var blocoFixas='<div class="sec">Fixas — existem todo mês</div><div class="card" style="padding:4px 14px">'+(fixas.map(function(it){return linhaPreparoItemCiclo(it,dg.meses,'→ Variável',c);}).join('')||'<div style="padding:10px 0;font-size:12px;color:var(--txt3)">Nenhuma despesa fixa.</div>')+'</div>';
   var blocoVari='<div class="sec">Variáveis — só quando há manutenção ou evento</div><div class="card" style="padding:4px 14px">'+(vari.map(function(it){return linhaPreparoItemCiclo(it,dg.meses,'→ Fixa',c);}).join('')||'<div style="padding:10px 0;font-size:12px;color:var(--txt3)">Nenhuma despesa variável.</div>')+'</div>';
   var outros=outrosFundosCiclo(resumo);
@@ -1050,7 +1105,7 @@ function renderPreparoDespesas(ano){
       '<button onclick="alternarRemocaoIdx('+j+')" style="font-size:11px;padding:5px 10px;border-radius:7px;border:1px solid var(--border);background:#fff;cursor:pointer;white-space:nowrap">Incluir de novo</button></div>';
   }).join('')+'</div>'):'';
   var blocoOutros=outros.length?('<div class="sec">Pagas por outros fundos — fora do resultado</div><div class="card" style="padding:4px 14px">'+outros.map(function(x){return '<div style="padding:8px 0;border-bottom:1px solid var(--border)"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px"><strong>'+escHtml(nomeBonitoDespesa(x.nome))+'</strong><span>'+fmtReaisCiclo(x.total)+' no período</span></div><div style="font-size:11px;color:var(--txt3)">'+x.meses.map(function(m){return escHtml(m.mes)+' '+fmtReaisCiclo(m.v);}).join(' · ')+'</div></div>';}).join('')+'<div style="font-size:11px;color:var(--txt3);padding:8px 0">Saíram de outros fundos, não da Conta Ordinária, e não pesam no resultado acima.</div></div>'):'';
-  return voltar+cab+aviso+cards+blocoFixas+blocoVari+blocoRemov+blocoOutros;
+  return voltar+cab+aviso+cards+togIpca+blocoFixas+blocoVari+blocoRemov+blocoOutros;
 }
 function carregarResumosFinanceiros(callback){
   db.collection('financeiro').get().then(function(snap){
