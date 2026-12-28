@@ -2152,7 +2152,7 @@ var adminLogado=false;
 var menusOcultos=[];
 try{menusOcultos=JSON.parse(localStorage.getItem('asi_menus_ocultos')||'[]')||[];}catch(e){menusOcultos=[];}
 // Menus que sempre foram só do admin: o padrão deles é "oculto p/ moradores"; para abrir aos moradores grava-se 'chave:visivel'
-var MENUS_PADRAO_ADMIN=['orcamentos','assembleias'];
+var MENUS_PADRAO_ADMIN=['orcamentos','assembleias','mapa'];
 function estadoMenu(k){
   var l=menusOcultos||[];
   if(l.indexOf(k+':todos')>=0) return 'todos';
