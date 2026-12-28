@@ -2181,7 +2181,7 @@ function aplicarMenusOcultos(){
       var st=estadoMenu(k),pad=MENUS_PADRAO_ADMIN.indexOf(k)>=0;
       document.querySelectorAll('[onclick*="nav(\''+k+'\')"],[onclick*="\''+k+'.html\'"]').forEach(function(el){
         if(el.id==='nav-menus') return;
-        if(pad){ el.style.display=(st==='visivel'||(st==='moradores'&&adminLogado))?'':'none'; return; }
+        if(pad){ el.style.display=(st==='visivel'||(st==='moradores'&&adminLogado))?'':'none'; if(st==='moradores'&&adminLogado&&el.classList.contains('nb')) el.classList.add('menu-oculto'); return; }
         if(el.classList.contains('admin-only')) return;
         if(st==='visivel') return;
         if(st==='moradores'&&adminLogado){ if(el.classList.contains('nb')) el.classList.add('menu-oculto'); }
