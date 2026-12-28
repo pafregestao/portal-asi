@@ -129,6 +129,7 @@ textarea.fi{height:75px;resize:vertical}
 
 <div class="nav-wrap"><div class="nav">
   <button class="nb on" onclick="nav('inicio')">Início</button>
+  <button class="nb" onclick="nav('comunicados')">📢 Comunicados</button>
   <button class="nb" onclick="nav('realizacoes')">Realizações</button>
   <button class="nb" onclick="nav('fotos')">Fotos</button>
   <button class="nb" onclick="nav('tarefas')">Tarefas</button>
@@ -160,6 +161,7 @@ textarea.fi{height:75px;resize:vertical}
     <div id="banner-notif-conteudo"></div>
   </div>
   <div id="sam-home"></div>
+  <div id="comunicados-home"></div>
   <div class="sec">Acesso rápido</div>
   <div class="grid2" id="grid-acesso-rapido">
     <div class="gcard" id="gcard-sam" style="display:none" onclick="nav('sam')"><div class="gico" style="background:#e3f0fb">💬</div><div><div style="font-weight:600;font-size:13px">SAM</div><div style="font-size:11px;color:var(--txt3)">Tire suas dúvidas</div></div></div>
@@ -231,6 +233,25 @@ textarea.fi{height:75px;resize:vertical}
 <!-- PROXIMOS CICLOS -->
 <div id="pg-ciclos" class="pg">
   <div id="ciclos-container"></div>
+</div>
+
+<!-- COMUNICADOS -->
+<div id="pg-comunicados" class="pg">
+  <div class="admin-only card" style="display:none;margin-bottom:14px;background:#f0f5fb;border:1px solid #bbdefb">
+    <div style="font-size:11px;font-weight:700;color:var(--azul);margin-bottom:8px">➕ Publicar novo comunicado</div>
+    <label class="fl">Título</label>
+    <input class="fi" id="com-titulo" placeholder="Ex.: Manutenção do elevador da Torre 1" maxlength="120">
+    <label class="fl">Data do comunicado</label>
+    <input class="fi" id="com-data" type="date">
+    <label class="fl">Palavras-chave (separe por vírgula, para facilitar a busca)</label>
+    <input class="fi" id="com-palavras" placeholder="Ex.: elevador, manutenção, torre 1" maxlength="200">
+    <label class="fl">Imagem do comunicado (JPG, PNG ou WEBP, até 10 MB)</label>
+    <input class="fi" id="com-arquivo" type="file" accept="image/*">
+    <button class="btn primary" id="com-btn-publicar" onclick="comPublicar()">Publicar comunicado</button>
+  </div>
+  <input class="fi" id="com-busca" type="search" autocomplete="off" placeholder="🔍  Buscar por título, palavra-chave ou data..." oninput="comBuscar(this.value)" style="margin-bottom:8px">
+  <div id="com-contagem" style="font-size:11px;color:var(--txt3);margin-bottom:10px"></div>
+  <div id="lista-comunicados"></div>
 </div>
 
 <!-- SAM - SISTEMA DE APOIO AO MORADOR -->
@@ -579,6 +600,7 @@ auth.onAuthStateChanged(function(user){
       renderPrestadores();renderOrcamentos();renderTarefas();sincronizarFinanceiro();renderDocumentos();renderAssembleias();renderContatosPublico();carregarChamados();carregarSugestoes();
       carregarResumosFinanceiros(function(){renderCiclos();});
       renderSam();
+      renderComunicados();renderComunicadosHome();
     });
     if(usuarioAtual.perfil==='admin'){
       carregarPendenciasAdmin();
@@ -1778,7 +1800,157 @@ function adicionarContatoGenerico(arrNome,formPrefix){
   nomeEl.value='';telEl.value='';nomeEl.focus();
   salvarContatosGenerico(arrNome);
 }
-var NAV_IDS=['inicio','realizacoes','fotos','tarefas','projetos','obras','orcamentos','contratos','churrasqueira','financeiro','ciclos','documentos','prestadores','assembleias','defeitos','sugestoes','sam','mapa'];
+
+// ===== COMUNICADOS =====
+var comunicados=[];
+var comBuscaTxt='';
+function comNorm(t){return String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();}
+function comFmtData(d){var p=String(d||'').split('-');return p.length===3?p[2]+'/'+p[1]+'/'+p[0]:String(d||'');}
+function comOrdenados(){
+  return comunicados.slice().sort(function(a,b){
+    return String(b.data||'').localeCompare(String(a.data||''))||((b.criadoEm||0)-(a.criadoEm||0));
+  });
+}
+function comAchar(id){for(var i=0;i<comunicados.length;i++){if(comunicados[i].id===id)return comunicados[i];}return null;}
+function comThumb(url,w){
+  url=String(url||'');
+  return url.indexOf('/upload/')>0?url.replace('/upload/','/upload/c_limit,w_'+w+',q_auto,f_auto/'):url;
+}
+function comSlug(t){
+  var s=comNorm(t).replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40);
+  return s||'comunicado';
+}
+// Cloudinary: fl_attachment força o download da imagem original
+function comDownloadUrl(c){
+  var url=String(c.url||'');
+  return url.indexOf('/upload/')>0?url.replace('/upload/','/upload/fl_attachment:'+comSlug(c.titulo)+'/'):url;
+}
+function comTags(c){
+  return String(c.palavras||'').split(/[,;]+/).map(function(x){return x.trim();}).filter(Boolean);
+}
+function comFiltrar(){
+  var termos=comNorm(comBuscaTxt).split(/\s+/).filter(Boolean);
+  return comOrdenados().filter(function(c){
+    var alvo=comNorm((c.titulo||'')+' '+(c.palavras||'')+' '+comFmtData(c.data)+' '+(c.data||''));
+    return termos.every(function(t){return alvo.indexOf(t)>=0;});
+  });
+}
+function comBuscar(v){comBuscaTxt=v||'';renderComunicados();}
+function comBuscarTag(t){
+  var b=document.getElementById('com-busca');if(b)b.value=t;
+  comBuscaTxt=t;renderComunicados();window.scrollTo(0,0);
+}
+function renderComunicados(){
+  var el=document.getElementById('lista-comunicados');if(!el)return;
+  var ct=document.getElementById('com-contagem');
+  var lista=comFiltrar();
+  if(ct){
+    ct.textContent=!comunicados.length?'':(comBuscaTxt.trim()?lista.length+' de '+comunicados.length+' comunicados':comunicados.length+' comunicado'+(comunicados.length===1?'':'s'));
+  }
+  if(!comunicados.length){
+    el.innerHTML='<div class="card" style="text-align:center;color:var(--txt3);font-size:13px;padding:22px">Nenhum comunicado publicado ainda.</div>';
+    return;
+  }
+  if(!lista.length){
+    el.innerHTML='<div class="card" style="text-align:center;color:var(--txt3);font-size:13px;padding:22px">Nenhum comunicado encontrado para essa busca.</div>';
+    return;
+  }
+  el.innerHTML='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px">'+lista.map(function(c){
+    var info;
+    if(adminLogado){
+      info='<input class="fi" value="'+escHtml(c.titulo||'')+'" maxlength="120" data-id="'+escHtml(c.id)+'" onchange="comSalvarCampo(this.dataset.id,\'titulo\',this.value)" style="margin-bottom:6px;font-weight:700" placeholder="Título">'+
+        '<input class="fi" type="date" value="'+escHtml(c.data||'')+'" data-id="'+escHtml(c.id)+'" onchange="comSalvarCampo(this.dataset.id,\'data\',this.value)" style="margin-bottom:6px">'+
+        '<input class="fi" value="'+escHtml(c.palavras||'')+'" maxlength="200" data-id="'+escHtml(c.id)+'" onchange="comSalvarCampo(this.dataset.id,\'palavras\',this.value)" style="margin-bottom:6px" placeholder="Palavras-chave">';
+    }else{
+      info='<div style="font-weight:700;font-size:14px;margin-bottom:2px">'+escHtml(c.titulo||'')+'</div>'+
+        '<div style="font-size:11px;color:var(--txt3);margin-bottom:6px">📅 '+escHtml(comFmtData(c.data))+'</div>'+
+        comTags(c).map(function(t){return '<span class="tag" style="cursor:pointer" data-t="'+escHtml(t)+'" onclick="comBuscarTag(this.dataset.t)">'+escHtml(t)+'</span>';}).join('');
+    }
+    return '<div class="card" style="padding:0;overflow:hidden;margin:0">'+
+      '<img src="'+escHtml(comThumb(c.url,600))+'" alt="'+escHtml(c.titulo||'Comunicado')+'" loading="lazy" data-id="'+escHtml(c.id)+'" onclick="comAbrir(this.dataset.id)" style="width:100%;height:220px;object-fit:cover;object-position:top;cursor:zoom-in;display:block;background:#eee">'+
+      '<div style="padding:12px 14px">'+info+
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">'+
+        '<button class="btn primary" style="padding:7px 12px;font-size:12px" data-id="'+escHtml(c.id)+'" onclick="comAbrir(this.dataset.id)">🔍 Ver</button>'+
+        '<a class="btn" style="padding:7px 12px;font-size:12px;background:#e8f5e9;color:var(--ok);text-decoration:none" href="'+escHtml(comDownloadUrl(c))+'">⬇ Baixar imagem</a>'+
+        (adminLogado?'<button class="btn" style="padding:7px 12px;font-size:12px;background:#fdecea;color:var(--bad)" data-id="'+escHtml(c.id)+'" onclick="comExcluir(this.dataset.id)">🗑 Excluir</button>':'')+
+      '</div></div></div>';
+  }).join('')+'</div>';
+}
+function renderComunicadosHome(){
+  var el=document.getElementById('comunicados-home');if(!el)return;
+  var lista=comOrdenados().slice(0,4);
+  if(!lista.length){
+    el.innerHTML=adminLogado?'<div class="sec">📢 Comunicados</div><div class="card" style="font-size:12px;color:var(--txt3);cursor:pointer" onclick="nav(\'comunicados\')">Nenhum comunicado publicado. Toque aqui para publicar o primeiro.</div>':'';
+    return;
+  }
+  el.innerHTML='<div class="sec"><span>📢 Comunicados</span><span style="cursor:pointer;color:var(--azul);text-transform:none;letter-spacing:0;font-size:12px" onclick="nav(\'comunicados\')">Ver todos ›</span></div>'+
+    '<div style="display:flex;gap:10px;overflow-x:auto;padding-bottom:6px;margin-bottom:4px">'+lista.map(function(c){
+      return '<div class="card" style="min-width:150px;max-width:150px;padding:0;overflow:hidden;cursor:pointer;flex-shrink:0;margin:0" data-id="'+escHtml(c.id)+'" onclick="comAbrir(this.dataset.id)">'+
+        '<img src="'+escHtml(comThumb(c.url,300))+'" alt="" loading="lazy" style="width:100%;height:105px;object-fit:cover;object-position:top;display:block;background:#eee">'+
+        '<div style="padding:8px 10px"><div style="font-size:12px;font-weight:600;line-height:1.3;max-height:32px;overflow:hidden">'+escHtml(c.titulo||'')+'</div>'+
+        '<div style="font-size:10px;color:var(--txt3);margin-top:3px">'+escHtml(comFmtData(c.data))+'</div></div></div>';
+    }).join('')+'</div>';
+}
+function comAbrir(id){
+  var c=comAchar(id);if(!c)return;
+  var o=document.getElementById('com-lightbox');
+  if(!o){
+    o=document.createElement('div');o.id='com-lightbox';
+    o.style.cssText='display:none;position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:9999;flex-direction:column;align-items:center;justify-content:center;padding:14px;gap:10px';
+    o.onclick=function(e){if(e.target===o)comFechar();};
+    document.body.appendChild(o);
+    document.addEventListener('keydown',function(e){if(e.key==='Escape')comFechar();});
+  }
+  o.innerHTML='<div style="color:#fff;text-align:center;max-width:900px"><div style="font-weight:700;font-size:15px">'+escHtml(c.titulo||'')+'</div><div style="font-size:12px;opacity:.75">📅 '+escHtml(comFmtData(c.data))+'</div></div>'+
+    '<img src="'+escHtml(comThumb(c.url,1600))+'" alt="'+escHtml(c.titulo||'Comunicado')+'" style="max-width:100%;max-height:70vh;object-fit:contain;border-radius:8px;background:#fff">'+
+    '<div style="display:flex;gap:10px"><a class="btn" style="background:#25D366;color:#fff;text-decoration:none" href="'+escHtml(comDownloadUrl(c))+'">⬇ Baixar imagem</a>'+
+    '<button class="btn" style="background:#fff;color:#1a1a1a" onclick="comFechar()">Fechar</button></div>';
+  o.style.display='flex';
+}
+function comFechar(){var o=document.getElementById('com-lightbox');if(o)o.style.display='none';}
+function comSalvar(cb){salvarNoFirestore('comunicados',comunicados,cb);}
+function comSalvarCampo(id,campo,valor){
+  var c=comAchar(id);if(!c||!adminLogado)return;
+  valor=String(valor||'').trim();
+  if(campo==='titulo'&&!valor){alert('O título não pode ficar vazio.');renderComunicados();return;}
+  c[campo]=valor;
+  comSalvar(function(){renderComunicados();renderComunicadosHome();});
+}
+function comExcluir(id){
+  var c=comAchar(id);if(!c||!adminLogado)return;
+  if(!confirm('Excluir o comunicado "'+c.titulo+'"? A imagem deixa de aparecer no portal.'))return;
+  comunicados=comunicados.filter(function(x){return x.id!==id;});
+  comSalvar(function(){renderComunicados();renderComunicadosHome();});
+}
+function comPublicar(){
+  if(!adminLogado)return;
+  var titulo=document.getElementById('com-titulo').value.trim();
+  var data=document.getElementById('com-data').value;
+  var palavras=document.getElementById('com-palavras').value.trim();
+  var f=document.getElementById('com-arquivo').files[0];
+  if(!titulo){alert('Informe o título do comunicado.');return;}
+  if(!data){var h=new Date();data=h.getFullYear()+'-'+String(h.getMonth()+1).padStart(2,'0')+'-'+String(h.getDate()).padStart(2,'0');}
+  if(!f){alert('Escolha a imagem do comunicado.');return;}
+  if(f.type.indexOf('image/')!==0){alert('O arquivo precisa ser uma imagem (JPG, PNG ou WEBP).');return;}
+  if(f.size>10*1048576){alert('A imagem passa de 10 MB. Escolha um arquivo menor.');return;}
+  var btn=document.getElementById('com-btn-publicar');
+  btn.disabled=true;btn.textContent='Enviando imagem...';
+  uploadMidiaCloud(f).then(function(m){
+    comunicados.push({id:'c'+Date.now(),titulo:titulo,data:data,palavras:palavras,url:m.url,criadoEm:Date.now()});
+    comSalvar(function(){
+      document.getElementById('com-titulo').value='';document.getElementById('com-palavras').value='';
+      document.getElementById('com-arquivo').value='';document.getElementById('com-data').value='';
+      btn.disabled=false;btn.textContent='Publicar comunicado';
+      renderComunicados();renderComunicadosHome();
+      alert('✅ Comunicado publicado!');
+    });
+  }).catch(function(){
+    btn.disabled=false;btn.textContent='Publicar comunicado';
+    alert('Não foi possível enviar a imagem. Verifique a conexão e tente de novo.');
+  });
+}
+
+var NAV_IDS=['inicio','comunicados','realizacoes','fotos','tarefas','projetos','obras','orcamentos','contratos','churrasqueira','financeiro','ciclos','documentos','prestadores','assembleias','defeitos','sugestoes','sam','mapa'];
 var BNAV_IDS=['inicio','sugestoes','prestadores','','defeitos'];
 var adminLogado=false;
 
@@ -4224,7 +4396,8 @@ function carregarTodosOsDados(callback){
     ciclos:function(d){ciclos=d||[];},
     classifDespesas:function(d){classifDespesas=d||[];},
     sam:function(d){samItens=d||[];},
-    obras:function(d){obras=d||[];}
+    obras:function(d){obras=d||[];},
+    comunicados:function(d){comunicados=d||[];}
   };
   var keys=Object.keys(secoes);
   var pendentes=keys.length;
