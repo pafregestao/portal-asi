@@ -882,7 +882,6 @@ function htmlGraficoMensalCiclo(resumo){
   var maxPos=Math.max.apply(null,[0].concat(dados.map(function(d){return d.v;})));
   var maxNeg=Math.max.apply(null,[0].concat(dados.map(function(d){return -d.v;})));
   var faixa=(maxPos+maxNeg)||1,H=90,base=Math.round(maxPos/faixa*H),k=H/faixa;
-  var total=dados.reduce(function(s,d){return s+d.v;},0);
   var cols=dados.map(function(d){
     var h=Math.max(2,Math.round(Math.abs(d.v)*k));
     var pos=d.v>=0;
@@ -892,7 +891,7 @@ function htmlGraficoMensalCiclo(resumo){
   }).join('');
   return '<div style="font-size:12px;font-weight:700;color:var(--txt2);margin:12px 0 4px">Como foi cada mês no caixa do dia a dia</div>'+
     '<div style="position:relative;display:flex;gap:2px"><div style="position:absolute;left:0;right:0;top:'+base+'px;border-top:1px solid var(--border)"></div>'+cols+'</div>'+
-    '<div style="font-size:12px;color:var(--txt2);margin-top:4px;line-height:1.5">Nos '+dados.length+' meses fechados'+(per?' ('+escHtml(per.txt)+')':'')+', '+(total>=0?'sobraram':'faltaram')+' <strong style="color:'+(total>=0?'var(--ok)':'var(--bad)')+'">'+fmtReaisCiclo(Math.abs(total))+'</strong> no total (média de '+fmtReaisCiclo(Math.abs(total)/dados.length)+' por mês). Barra verde: sobrou dinheiro no mês. Barra vermelha: faltou.</div>';
+    '<div style="font-size:12px;color:var(--txt2);margin-top:4px;line-height:1.5">Meses fechados'+(per?' ('+escHtml(per.txt)+')':'')+', só na conta do dia a dia (antes de usar o fundo de reserva). Barra verde: sobrou dinheiro no mês. Barra vermelha: faltou.</div>';
 }
 function fraseResumoCiclo(c,proj){
   var anoP=c.ano+1,r=proj.resultadoTotal,f=fmtReaisCiclo;
@@ -976,11 +975,11 @@ function htmlResumoCiclo(c,resumo,acaoAposTabela){
     L('(−) Consertos e gastos de vez em quando ('+proj.nVariaveis+')',f(proj.variaveis),{topo:true})+
     L(r>=0?'No fim do ano: sobra':'No fim do ano: falta',f(Math.abs(r)),{forte:true,topo:true,cor:r>=0?'ok':'bad'})+
   '</div>';
-  var sOrd=resumo.ord?resumo.ord.saldoFinal:null,sRes=saldoFundoCiclo(resumo,'reserva'),sPin=saldoFundoCiclo(resumo,'pintura'),partes=[];
-  if(sOrd!=null)partes.push('caixa do dia a dia <strong style="color:'+(sOrd<0?'var(--bad)':'var(--ok)')+'">'+f(sOrd)+'</strong>');
-  if(sRes!=null)partes.push('Fundo de reserva '+f(sRes));
-  if(sPin!=null)partes.push('Fundo de pintura '+f(sPin));
-  var sit=partes.length?'<div style="font-size:12px;color:var(--txt2);margin-top:8px;line-height:1.5">Dinheiro em caixa hoje: '+partes.join(' · ')+'. Os fundos de reserva e de pintura ficam guardados para outros fins e não entram na conta acima.</div>':'';
+  var sOrd=resumo.ord?resumo.ord.saldoFinal:null,sRes=saldoFundoCiclo(resumo,'reserva'),sPin=saldoFundoCiclo(resumo,'pintura'),sit='';
+  if(sOrd!=null){
+    var comb=sOrd+(sRes||0),corC=function(v){return v<0?'var(--bad)':'var(--ok)';};
+    sit='<div style="font-size:12px;color:var(--txt2);margin-top:8px;line-height:1.6">Situação do caixa hoje: dia a dia <strong style="color:'+corC(sOrd)+'">'+f(sOrd)+'</strong>'+(sRes!=null?' + fundo de reserva '+f(sRes)+' = <strong style="color:'+corC(comb)+'">'+f(comb)+'</strong>':'')+'.'+(sPin!=null?' O fundo de pintura ('+f(sPin)+') está guardado para a obra e não entra nessa soma.':'')+'</div>';
+  }
   var fora='';
   if(proj.removidoAnual>0.5){
     fora='<details style="margin:-4px 0 10px"'+attrDet('fora'+c.ano,false)+'><summary style="font-size:12px;cursor:pointer;color:var(--azul)">Gastos de '+c.ano+' que não contamos em '+anoP+': '+f(proj.removidoAnual)+' (não devem se repetir)</summary>'+
