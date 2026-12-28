@@ -961,14 +961,14 @@ function htmlResumoCiclo(c,resumo,acaoAposTabela){
     '<div class="mc"><div class="mc-lbl">Taxa de hoje</div><div class="mc-val">'+f(atual)+'</div>'+sub('por apartamento, por mês')+'</div>'+
     '<div class="mc"><div class="mc-lbl">Taxa proposta para '+anoP+'</div><div class="mc-val">'+f(valor)+'</div>'+sub(ativa.chave==='ipca'?'só o reajuste da inflação (IPCA '+(c.ipca||0).toLocaleString('pt-BR')+'%)':escHtml(ativa.rotulo))+'</div>'+
     '<div class="mc"><div class="mc-lbl">Taxa para fechar no zero</div><div class="mc-val '+(eqTotal>valor?'bad':'ok')+'">'+f(eqTotal)+'</div>'+sub('sem sobra e sem falta no caixa')+'</div>'+
-    '<div class="mc"><div class="mc-lbl">Total arrecadado no ano</div><div class="mc-val">'+f(calcularMontanteArrecadarCiclo(c))+'</div>'+sub('taxa de '+(c.unidades||0)+' apartamentos × 12 meses')+'</div>'+
+    '<div class="mc"><div class="mc-lbl">Total arrecadado no ano</div><div class="mc-val">'+f(calcularMontanteArrecadarCiclo(c))+'</div>'+sub('taxa de '+(c.unidades||0)+' apartamentos × 12 meses'+(proj&&proj.reservaAnual>0.5?'. Desse total, '+f(proj.reservaAnual)+' vão para o fundo de reserva e '+f(proj.cotaOrdAnual)+' para o caixa do dia a dia':''))+'</div>'+
   '</div>';
   var L=htmlLinhaTabelaCiclo;
   var per=periodoDadosCiclo(resumo);
   var baseTxt=per?'Dados reais de <strong>'+escHtml(per.txt)+'</strong> ('+per.n+(per.n===1?' mês fechado':' meses fechados')+'). A previsão de '+anoP+' usa a média desses meses × 12'+(fatorIpcaDespesasCiclo(c)>1?', com os gastos atualizados pela inflação (IPCA de '+(c.ipca||0).toLocaleString('pt-BR')+'%)':'')+'.':'';
   var tabela='<div style="font-size:12px;font-weight:700;color:var(--txt2);margin:4px 0">Como chegamos a esse resultado (previsão para '+anoP+')</div>'+(baseTxt?'<div style="font-size:11px;color:var(--txt3);line-height:1.5;margin:0 0 6px">'+baseTxt+'</div>':'')+'<div class="card" style="padding:6px 14px;margin-bottom:10px">'+
     L('Dinheiro que deve entrar no ano',f(proj.receita),{forte:true})+
-    L('taxas dos '+(c.unidades||0)+' apartamentos × 12 meses',f(proj.cotaOrdAnual),{sub:true})+
+    L('taxas dos '+(c.unidades||0)+' apartamentos × 12 meses (só a parte do caixa do dia a dia'+(proj.reservaAnual>0.5?'; mais '+f(proj.reservaAnual)+' vão para o fundo de reserva':'')+')',f(proj.cotaOrdAnual),{sub:true})+
     L('água e outras entradas',f(proj.outrasAnual),{sub:true})+
     L('(−) Contas que se repetem todo mês ('+proj.nFixas+')',f(proj.fixas),{topo:true})+
     L(proj.resultadoFixas>=0?'Sobra depois de pagar as contas do mês':'Falta depois de pagar as contas do mês',f(Math.abs(proj.resultadoFixas)),{forte:true,cor:proj.resultadoFixas>=0?'ok':'bad'})+
