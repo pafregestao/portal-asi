@@ -2151,18 +2151,21 @@ var adminLogado=false;
 // Guardado em portal/menus_ocultos como lista: 'chave' = oculto p/ moradores; 'chave:todos' = oculto p/ todos
 var menusOcultos=[];
 try{menusOcultos=JSON.parse(localStorage.getItem('asi_menus_ocultos')||'[]')||[];}catch(e){menusOcultos=[];}
+// Menus que sempre foram só do admin: o padrão deles é "oculto p/ moradores"; para abrir aos moradores grava-se 'chave:visivel'
+var MENUS_PADRAO_ADMIN=['orcamentos','assembleias'];
 function estadoMenu(k){
   var l=menusOcultos||[];
   if(l.indexOf(k+':todos')>=0) return 'todos';
+  if(l.indexOf(k+':visivel')>=0) return 'visivel';
   if(l.indexOf(k)>=0) return 'moradores';
-  return 'visivel';
+  return MENUS_PADRAO_ADMIN.indexOf(k)>=0?'moradores':'visivel';
 }
 function menuChave(b){var o=b.getAttribute('onclick')||'';var m=o.match(/nav\('([a-z]+)'\)/)||o.match(/'([a-z]+)\.html'/);return m?m[1]:null;}
 function menusGerenciaveis(){
   var r=[];
   document.querySelectorAll('.nav .nb').forEach(function(b){
-    if(b.classList.contains('admin-only')) return;
     var k=menuChave(b); if(!k||k==='inicio') return;
+    if(b.classList.contains('admin-only')&&MENUS_PADRAO_ADMIN.indexOf(k)<0) return;
     r.push({chave:k,rotulo:(b.textContent||'').replace(/\s+/g,' ').trim()||k,btn:b});
   });
   return r;
@@ -2171,10 +2174,16 @@ function aplicarMenusOcultos(){
   try{
     document.querySelectorAll('[data-mo]').forEach(function(el){el.style.display='';el.removeAttribute('data-mo');});
     document.querySelectorAll('.menu-oculto').forEach(function(el){el.classList.remove('menu-oculto');});
-    (menusOcultos||[]).forEach(function(item){
-      var k=String(item).replace(/:todos$/,''),st=estadoMenu(k);
+    var chaves={};
+    (menusOcultos||[]).forEach(function(item){chaves[String(item).replace(/:(todos|visivel)$/,'')]=1;});
+    MENUS_PADRAO_ADMIN.forEach(function(k){chaves[k]=1;});
+    Object.keys(chaves).forEach(function(k){
+      var st=estadoMenu(k),pad=MENUS_PADRAO_ADMIN.indexOf(k)>=0;
       document.querySelectorAll('[onclick*="nav(\''+k+'\')"],[onclick*="\''+k+'.html\'"]').forEach(function(el){
-        if(el.classList.contains('admin-only')||el.id==='nav-menus') return;
+        if(el.id==='nav-menus') return;
+        if(pad){ el.style.display=(st==='visivel'||(st==='moradores'&&adminLogado))?'':'none'; return; }
+        if(el.classList.contains('admin-only')) return;
+        if(st==='visivel') return;
         if(st==='moradores'&&adminLogado){ if(el.classList.contains('nb')) el.classList.add('menu-oculto'); }
         else{ el.style.display='none'; el.setAttribute('data-mo','1'); }
       });
@@ -2210,9 +2219,11 @@ function abrirMenusOcultos(){
   ov.style.display='flex';
 }
 function definirEstadoMenu(chave,estado){
-  menusOcultos=(menusOcultos||[]).filter(function(x){return x!==chave&&x!==chave+':todos';});
-  if(estado==='moradores') menusOcultos.push(chave);
+  menusOcultos=(menusOcultos||[]).filter(function(x){return x!==chave&&x!==chave+':todos'&&x!==chave+':visivel';});
+  var pad=MENUS_PADRAO_ADMIN.indexOf(chave)>=0;
   if(estado==='todos') menusOcultos.push(chave+':todos');
+  else if(pad&&estado==='visivel') menusOcultos.push(chave+':visivel');
+  else if(!pad&&estado==='moradores') menusOcultos.push(chave);
   try{localStorage.setItem('asi_menus_ocultos',JSON.stringify(menusOcultos));}catch(e){}
   aplicarMenusOcultos();
   salvarNoFirestore('menus_ocultos',menusOcultos,function(){});
@@ -2223,8 +2234,6 @@ function nav(id){
   _trackAba(id);
   // Financeiro redireciona direto
   if(id==='financeiro'){window.location.href='financeiro.html';return;}
-  // Bloquear assembleias e orçamentos para não-admin (documentos já liberado)
-  if((id==='assembleias'||id==='orcamentos')&&!adminLogado) return;
   document.querySelectorAll('.pg').forEach(function(p){p.classList.remove('on');});
   document.querySelectorAll('.nb').forEach(function(b){b.classList.remove('on');});
   document.querySelectorAll('.bni').forEach(function(b){b.classList.remove('on');});
