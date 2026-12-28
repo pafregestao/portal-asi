@@ -245,8 +245,20 @@ textarea.fi{height:75px;resize:vertical}
     <input class="fi" id="com-data" type="date">
     <label class="fl">Palavras-chave (separe por vírgula, para facilitar a busca)</label>
     <input class="fi" id="com-palavras" placeholder="Ex.: elevador, manutenção, torre 1" maxlength="200">
-    <label class="fl">Imagem do comunicado (JPG, PNG ou WEBP, até 10 MB)</label>
-    <input class="fi" id="com-arquivo" type="file" accept="image/*">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+      <button class="btn primary" id="com-m-imagem" style="padding:8px 12px;font-size:12px" onclick="comModo('imagem')">🖼 Já tenho a imagem</button>
+      <button class="btn" id="com-m-texto" style="padding:8px 12px;font-size:12px;background:#e4e4dc;color:#1a1a1a" onclick="comModo('texto')">📝 Criar a partir de um texto</button>
+    </div>
+    <div id="com-box-imagem">
+      <label class="fl">Imagem do comunicado (JPG, PNG ou WEBP, até 10 MB)</label>
+      <input class="fi" id="com-arquivo" type="file" accept="image/*">
+    </div>
+    <div id="com-box-texto" style="display:none">
+      <label class="fl">Cole aqui o texto do comunicado (a imagem é criada automaticamente)</label>
+      <textarea class="fi" id="com-texto" maxlength="4000" placeholder="Cole o texto enviado pelo síndico. Linhas em branco separam os parágrafos; linhas iniciadas por - ou • viram lista." style="height:170px"></textarea>
+      <button class="btn" style="padding:8px 12px;font-size:12px;background:#e3f0fb;color:var(--azul);margin-bottom:10px" onclick="comPrevia()">👁 Ver prévia da imagem</button>
+      <div id="com-previa" style="margin-bottom:10px"></div>
+    </div>
     <button class="btn primary" id="com-btn-publicar" onclick="comPublicar()">Publicar comunicado</button>
   </div>
   <input class="fi" id="com-busca" type="search" autocomplete="off" placeholder="🔍  Buscar por título, palavra-chave ou data..." oninput="comBuscar(this.value)" style="margin-bottom:8px">
@@ -1831,7 +1843,7 @@ function comTags(c){
 function comFiltrar(){
   var termos=comNorm(comBuscaTxt).split(/\s+/).filter(Boolean);
   return comOrdenados().filter(function(c){
-    var alvo=comNorm((c.titulo||'')+' '+(c.palavras||'')+' '+comFmtData(c.data)+' '+(c.data||''));
+    var alvo=comNorm((c.titulo||'')+' '+(c.palavras||'')+' '+(c.texto||'')+' '+comFmtData(c.data)+' '+(c.data||''));
     return termos.every(function(t){return alvo.indexOf(t)>=0;});
   });
 }
@@ -1898,12 +1910,13 @@ function comAbrir(id){
     document.addEventListener('keydown',function(e){if(e.key==='Escape')comFechar();});
   }
   o.innerHTML='<div style="color:#fff;text-align:center;max-width:900px"><div style="font-weight:700;font-size:15px">'+escHtml(c.titulo||'')+'</div><div style="font-size:12px;opacity:.75">📅 '+escHtml(comFmtData(c.data))+'</div></div>'+
-    '<img src="'+escHtml(comThumb(c.url,1600))+'" alt="'+escHtml(c.titulo||'Comunicado')+'" style="max-width:100%;max-height:70vh;object-fit:contain;border-radius:8px;background:#fff">'+
+    '<div style="max-width:100%;max-height:70vh;overflow:auto;border-radius:8px;background:#fff;-webkit-overflow-scrolling:touch"><img src="'+escHtml(comThumb(c.url,1600))+'" alt="'+escHtml(c.titulo||'Comunicado')+'" onload="comAjustaImg(this)" style="max-width:100%;max-height:70vh;object-fit:contain;display:block;margin:0 auto"></div>'+
     (comTags(c).length?'<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;max-width:900px">'+comTags(c).map(function(t){return '<span class="tag" style="cursor:pointer;color:#fff;border-color:rgba(255,255,255,.5)" data-t="'+escHtml(t)+'" onclick="comFechar();comBuscarTag(this.dataset.t)">'+escHtml(t)+'</span>';}).join('')+'</div>':'')+
     '<div style="display:flex;gap:10px"><a class="btn" style="background:#25D366;color:#fff;text-decoration:none" href="'+escHtml(comDownloadUrl(c))+'">⬇ Baixar imagem</a>'+
     '<button class="btn" style="background:#fff;color:#1a1a1a" onclick="comFechar()">Fechar</button></div>';
   o.style.display='flex';
 }
+function comAjustaImg(im){if(im.naturalWidth&&im.naturalHeight/im.naturalWidth>1.8){im.style.maxHeight='none';im.style.width='min(100%,700px)';}}
 function comFechar(){var o=document.getElementById('com-lightbox');if(o)o.style.display='none';}
 function comSalvar(cb){salvarNoFirestore('comunicados',comunicados,cb);}
 function comSalvarCampo(id,campo,valor){
@@ -1919,24 +1932,135 @@ function comExcluir(id){
   comunicados=comunicados.filter(function(x){return x.id!==id;});
   comSalvar(function(){renderComunicados();renderComunicadosHome();});
 }
+var comModoAtual='imagem';
+var comLogo=new Image();comLogo.src='icon-512.png';
+function comModo(m){
+  comModoAtual=m;
+  document.getElementById('com-box-imagem').style.display=m==='imagem'?'':'none';
+  document.getElementById('com-box-texto').style.display=m==='texto'?'':'none';
+  var bi=document.getElementById('com-m-imagem'),bt=document.getElementById('com-m-texto');
+  bi.className='btn'+(m==='imagem'?' primary':'');bt.className='btn'+(m==='texto'?' primary':'');
+  bi.style.background=m==='imagem'?'':'#e4e4dc';bi.style.color=m==='imagem'?'':'#1a1a1a';
+  bt.style.background=m==='texto'?'':'#e4e4dc';bt.style.color=m==='texto'?'':'#1a1a1a';
+}
+function comHoje(){var h=new Date();return h.getFullYear()+'-'+String(h.getMonth()+1).padStart(2,'0')+'-'+String(h.getDate()).padStart(2,'0');}
+// Quebra um parágrafo em linhas que cabem na largura (palavras muito longas são cortadas)
+function comQuebra(ctx,txt,maxW){
+  var palavras=txt.split(/\s+/).filter(Boolean),linhas=[],atual='';
+  palavras.forEach(function(w){
+    while(ctx.measureText(w).width>maxW){
+      var n=w.length;while(n>1&&ctx.measureText(w.slice(0,n)).width>maxW)n--;
+      if(atual){linhas.push(atual);atual='';}
+      linhas.push(w.slice(0,n));w=w.slice(n);
+    }
+    var t=atual?atual+' '+w:w;
+    if(atual&&ctx.measureText(t).width>maxW){linhas.push(atual);atual=w;}else atual=t;
+  });
+  if(atual)linhas.push(atual);
+  return linhas;
+}
+// Desenha o comunicado em imagem (1080 px de largura, texto grande e legível). Devolve o canvas ou null se ficar longo demais.
+function comDesenhar(titulo,data,texto){
+  var W=1080,P=72,FONT='"Segoe UI",Roboto,Arial,sans-serif',MAXH=8000;
+  var m=document.createElement('canvas').getContext('2d');
+  m.font='bold 54px '+FONT;var tl=comQuebra(m,titulo,W-2*P);
+  m.font='40px '+FONT;
+  var blocos=[];
+  String(texto||'').replace(/\r/g,'').split('\n').forEach(function(par){
+    par=par.trim();
+    if(!par){blocos.push({gap:30});return;}
+    var item=/^([-•*–]|\d+[.)])\s+/.test(par);
+    var rot=item?par.match(/^([-•*–]|\d+[.)])\s+/)[1]:'';
+    var corpo=item?par.replace(/^([-•*–]|\d+[.)])\s+/,''):par;
+    blocos.push({linhas:comQuebra(m,corpo,W-2*P-(item?48:0)),item:item,rot:/^\d/.test(rot)?rot:'•'});
+  });
+  var y=0,topo=230,LH=58;
+  var H=topo+56+tl.length*68+24+50+40;
+  blocos.forEach(function(b){H+=b.gap?b.gap:b.linhas.length*LH+14;});
+  H+=70+110;
+  if(H>MAXH)return null;
+  var cv=document.createElement('canvas');cv.width=W;cv.height=H;
+  var c=cv.getContext('2d');
+  c.fillStyle='#ffffff';c.fillRect(0,0,W,H);
+  c.fillStyle='#000000';c.fillRect(0,0,W,topo);
+  c.fillStyle='#27a9b5';c.fillRect(0,topo,W,10);
+  c.textBaseline='alphabetic';
+  var logoOk=comLogo.complete&&comLogo.naturalWidth>0;
+  if(logoOk){c.drawImage(comLogo,0,100,512,290,30,10,371,210);}
+  else{c.fillStyle='#ffffff';c.font='bold 44px '+FONT;c.fillText('ALTOS SANTA IZABEL',P,120);}
+  c.textAlign='right';c.fillStyle='#ffffff';
+  c.font='bold 58px '+FONT;c.fillText('COMUNICADO',W-P+20,110);
+  c.fillStyle='#27a9b5';c.font='bold 34px '+FONT;c.fillText('AOS MORADORES',W-P+20,164);
+  c.textAlign='left';
+  y=topo+10+90;
+  c.fillStyle='#0b3d2e';c.font='bold 54px '+FONT;
+  tl.forEach(function(l){c.fillText(l,P,y);y+=68;});
+  y+=0;c.fillStyle='#777777';c.font='32px '+FONT;
+  c.fillText('Data: '+comFmtData(data||comHoje()),P,y);y+=24;
+  c.fillStyle='#e4e4dc';c.fillRect(P,y,W-2*P,3);y+=60;
+  c.fillStyle='#222222';c.font='40px '+FONT;
+  blocos.forEach(function(b){
+    if(b.gap){y+=b.gap;return;}
+    b.linhas.forEach(function(l,i){
+      if(b.item){
+        if(i===0){c.fillStyle='#2d7a3a';c.font='bold 40px '+FONT;c.fillText(b.rot,P,y);c.font='40px '+FONT;c.fillStyle='#222222';}
+        c.fillText(l,P+48,y);
+      }else c.fillText(l,P,y);
+      y+=LH;
+    });
+    y+=14;
+  });
+  var fy=H-110;
+  c.fillStyle='#f4f4ef';c.fillRect(0,fy,W,110);
+  c.fillStyle='#777777';c.font='30px '+FONT;c.textAlign='center';
+  c.fillText('Portal Altos Santa Izabel · Comunicado da administração',W/2,fy+66);
+  c.textAlign='left';
+  return cv;
+}
+function comPrevia(){
+  var titulo=document.getElementById('com-titulo').value.trim()||'Título do comunicado';
+  var texto=document.getElementById('com-texto').value.trim();
+  var box=document.getElementById('com-previa');
+  if(!texto){alert('Cole o texto do comunicado.');return null;}
+  var cv=comDesenhar(titulo,document.getElementById('com-data').value,texto);
+  if(!cv){box.innerHTML='';alert('O texto ficou grande demais para uma imagem. Divida em dois comunicados (ex.: Parte 1 e Parte 2).');return null;}
+  cv.style.cssText='width:100%;max-width:420px;border:1px solid #ddd;border-radius:8px;display:block';
+  box.innerHTML='';box.appendChild(cv);
+  return cv;
+}
 function comPublicar(){
   if(!adminLogado)return;
   var titulo=document.getElementById('com-titulo').value.trim();
-  var data=document.getElementById('com-data').value;
+  var data=document.getElementById('com-data').value||comHoje();
   var palavras=document.getElementById('com-palavras').value.trim();
-  var f=document.getElementById('com-arquivo').files[0];
   if(!titulo){alert('Informe o título do comunicado.');return;}
-  if(!data){var h=new Date();data=h.getFullYear()+'-'+String(h.getMonth()+1).padStart(2,'0')+'-'+String(h.getDate()).padStart(2,'0');}
+  var btn=document.getElementById('com-btn-publicar');
+  if(comModoAtual==='texto'){
+    var texto=document.getElementById('com-texto').value.trim();
+    var cv=comPrevia();if(!cv)return;
+    btn.disabled=true;btn.textContent='Criando imagem...';
+    cv.toBlob(function(b){
+      if(!b){btn.disabled=false;btn.textContent='Publicar comunicado';alert('Não foi possível criar a imagem.');return;}
+      comEnviar(titulo,data,palavras,new File([b],'comunicado.png',{type:'image/png'}),texto.slice(0,3500));
+    },'image/png');
+    return;
+  }
+  var f=document.getElementById('com-arquivo').files[0];
   if(!f){alert('Escolha a imagem do comunicado.');return;}
   if(f.type.indexOf('image/')!==0){alert('O arquivo precisa ser uma imagem (JPG, PNG ou WEBP).');return;}
   if(f.size>10*1048576){alert('A imagem passa de 10 MB. Escolha um arquivo menor.');return;}
+  comEnviar(titulo,data,palavras,f,'');
+}
+function comEnviar(titulo,data,palavras,f,texto){
   var btn=document.getElementById('com-btn-publicar');
   btn.disabled=true;btn.textContent='Enviando imagem...';
   uploadMidiaCloud(f).then(function(m){
-    comunicados.push({id:'c'+Date.now(),titulo:titulo,data:data,palavras:palavras,url:m.url,criadoEm:Date.now()});
+    var item={id:'c'+Date.now(),titulo:titulo,data:data,palavras:palavras,url:m.url,criadoEm:Date.now()};
+    if(texto)item.texto=texto;
+    comunicados.push(item);
     comSalvar(function(){
-      document.getElementById('com-titulo').value='';document.getElementById('com-palavras').value='';
-      document.getElementById('com-arquivo').value='';document.getElementById('com-data').value='';
+      ['com-titulo','com-palavras','com-arquivo','com-data','com-texto'].forEach(function(i){var e=document.getElementById(i);if(e)e.value='';});
+      var pv=document.getElementById('com-previa');if(pv)pv.innerHTML='';
       btn.disabled=false;btn.textContent='Publicar comunicado';
       renderComunicados();renderComunicadosHome();
       alert('✅ Comunicado publicado!');
