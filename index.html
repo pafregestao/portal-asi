@@ -689,7 +689,7 @@ function calcularSugeridoCiclo(c){return calcularValorAtualTotalCiclo(c)*(1+(c.i
 // IPCA também sobre as despesas (padrão: ligado; c.ipcaNasDespesas===false desliga)
 function fatorIpcaDespesasCiclo(c){return (c&&c.ipcaNasDespesas===false)?1:1+((c&&c.ipca)||0)/100;}
 function opcoesCiclo(c){
-  var lista=[{chave:'ipca',rotulo:'Só IPCA ('+(c.ipca||0)+'%)',valor:calcularSugeridoCiclo(c)}];
+  var lista=[{chave:'ipca',rotulo:'Só a inflação (IPCA '+(c.ipca||0).toLocaleString('pt-BR')+'%)',valor:calcularSugeridoCiclo(c)}];
   (c.opcoes||[]).forEach(function(o,i){
     if(o&&o.valor>0) lista.push({chave:'o'+i,rotulo:(o.nome&&String(o.nome).trim())||('Opção '+String.fromCharCode(66+i)),valor:o.valor});
   });
@@ -884,23 +884,27 @@ function htmlGraficoMensalCiclo(resumo){
       '<div style="position:relative;height:'+H+'px"><div style="position:absolute;left:20%;right:20%;'+(pos?'bottom:'+(H-base)+'px':'top:'+base+'px')+';height:'+h+'px;background:'+(pos?'#2d7a3a':'#c0392b')+';border-radius:3px"></div></div>'+
       '<div style="font-size:10px;color:var(--txt3)">'+escHtml(d.mes)+'</div></div>';
   }).join('');
-  return '<div style="font-size:12px;font-weight:700;color:var(--txt2);margin:12px 0 4px">Como foi cada mês na Conta Ordinária</div>'+
+  return '<div style="font-size:12px;font-weight:700;color:var(--txt2);margin:12px 0 4px">Como foi cada mês no caixa do dia a dia</div>'+
     '<div style="position:relative;display:flex;gap:2px"><div style="position:absolute;left:0;right:0;top:'+base+'px;border-top:1px solid var(--border)"></div>'+cols+'</div>'+
-    '<div style="font-size:12px;color:var(--txt2);margin-top:4px;line-height:1.5">Soma de '+dados.length+' meses: <strong style="color:'+(total>=0?'var(--ok)':'var(--bad)')+'">'+fmtReaisCiclo(total)+'</strong> (média de '+fmtReaisCiclo(total/dados.length)+' por mês). Verde: sobrou. Vermelho: faltou.</div>';
+    '<div style="font-size:12px;color:var(--txt2);margin-top:4px;line-height:1.5">Nos '+dados.length+' meses fechados, '+(total>=0?'sobraram':'faltaram')+' <strong style="color:'+(total>=0?'var(--ok)':'var(--bad)')+'">'+fmtReaisCiclo(Math.abs(total))+'</strong> no total (média de '+fmtReaisCiclo(Math.abs(total)/dados.length)+' por mês). Barra verde: sobrou dinheiro no mês. Barra vermelha: faltou.</div>';
 }
 function fraseResumoCiclo(c,proj){
   var anoP=c.ano+1,r=proj.resultadoTotal,f=fmtReaisCiclo;
   var varias=opcoesCiclo(c).length>1,at=opcaoAtivaCiclo(c);
-  var s1=(varias?'Com a cota de <strong>'+f(at.valor)+'</strong> ('+escHtml(at.rotulo)+'), a conta ordinária de ':'Com a cota proposta, a conta ordinária de ')+anoP+(r>=0?' fecharia com <strong>sobra de '+f(r)+'</strong>.':' fecharia com <strong>falta de '+f(-r)+'</strong>.');
-  var s2=proj.resultadoFixas>=0
-    ?' As contas de todo mês ficam cobertas (sobram '+f(proj.resultadoFixas)+')'+(r<0?'; o que falta vem das manutenções e gastos eventuais ('+f(proj.variaveis)+' no ano).':'.')
-    :' Nem as contas de todo mês ficam cobertas (faltam '+f(-proj.resultadoFixas)+').';
-  var s3=r<0?' Para fechar no zero, a cota ordinária precisaria ser <strong>'+f(proj.cotaEquilibrioTotal)+'</strong>; '+(varias?'esta opção prevê ':'a proposta prevê ')+f(proj.cotaOrdSugerida)+'.':'';
-  var s4=proj.removidoAnual>0.5?' Já estão descontados '+f(proj.removidoAnual)+' por ano de gastos de '+c.ano+' que não se repetem em '+anoP+'.':'';
+  var total=calcularValorAtualTotalCiclo(c);
+  var shareOrd=total>0?(c.cotaOrdinaria||0)/total:1;
+  var eqTotal=proj.cotaEquilibrioTotal+calcularSugeridoCiclo(c)*(1-shareOrd);
+  var l=[];
+  l.push('Com a taxa de <strong>'+f(at.valor)+'</strong> por apartamento'+(varias?', opção “'+escHtml(at.rotulo)+'”,':'')+' o caixa do dia a dia de '+anoP+(r>=0?' deve fechar com <strong>sobra de '+f(r)+'</strong>.':' deve fechar com <strong>falta de '+f(-r)+'</strong>.'));
+  l.push(proj.resultadoFixas>=0
+    ?'As contas que se repetem todo mês (água, luz, serviços...) ficam pagas e ainda sobram '+f(proj.resultadoFixas)+'.'+(r<0?' O que falta vem dos consertos e gastos de vez em quando, que somam '+f(proj.variaveis)+' no ano.':'')
+    :'Nem as contas que se repetem todo mês ficam pagas: faltam '+f(-proj.resultadoFixas)+'.');
+  if(r<0) l.push('Para não faltar dinheiro, a taxa precisaria ser de <strong>'+f(eqTotal)+'</strong> por apartamento (hoje é '+f(total)+').');
+  if(proj.removidoAnual>0.5) l.push('Já tiramos da conta '+f(proj.removidoAnual)+' de gastos de '+c.ano+' que não devem se repetir em '+anoP+'.');
   var comIpca=fatorIpcaDespesasCiclo(c)>1;
-  var s5a=comIpca?' As despesas foram corrigidas pelo IPCA de '+(c.ipca||0).toLocaleString('pt-BR')+'% (+'+f(proj.ipcaDespesasAnual||0)+' por ano).':'';
-  var s5=(proj.ajustes&&proj.ajustes.length)?' A previsão já considera '+proj.ajustes.length+' gasto'+(proj.ajustes.length>1?'s':'')+' que deve'+(proj.ajustes.length>1?'m':'')+' mudar em '+anoP+' ('+(proj.ajusteAnual>=0?'+':'−')+f(Math.abs(proj.ajusteAnual))+' por ano'+(comIpca?' além do IPCA':'')+').':'';
-  return s1+s2+s3+s4+s5a+s5;
+  if(comIpca) l.push('Os gastos foram atualizados pela inflação (IPCA de '+(c.ipca||0).toLocaleString('pt-BR')+'%), o que acrescenta '+f(proj.ipcaDespesasAnual||0)+' na previsão.');
+  if(proj.ajustes&&proj.ajustes.length) l.push('Também contamos que '+proj.ajustes.length+' gasto'+(proj.ajustes.length>1?'s vão':' vai')+' mudar em '+anoP+': '+(proj.ajusteAnual>=0?'+':'−')+f(Math.abs(proj.ajusteAnual))+' no ano'+(comIpca?', além da inflação':'')+'.');
+  return l.map(function(t,i){return '<div'+(i?' style="margin-top:6px"':'')+'>'+t+'</div>';}).join('');
 }
 function htmlOpcoesCiclo(c,resumo){
   var lista=opcoesCiclo(c),anoP=c.ano+1,f=fmtReaisCiclo;
@@ -913,13 +917,13 @@ function htmlOpcoesCiclo(c,resumo){
     var pr=calcularProjecaoOrdinariaCiclo(c,resumo,o.valor);
     var pct=atual>0?(o.valor/atual-1)*100:0;
     var ativo=o.chave===ativa.chave;
-    var res=pr?'<div style="font-size:11px;font-weight:700;margin-top:2px;color:'+(pr.resultadoTotal>=0?'var(--ok)':'var(--bad)')+'">'+(pr.resultadoTotal>=0?'Sobra ':'Falta ')+f(Math.abs(pr.resultadoTotal))+'</div>':'';
+    var res=pr?'<div style="font-size:11px;font-weight:700;margin-top:2px;color:'+(pr.resultadoTotal>=0?'var(--ok)':'var(--bad)')+'">'+(pr.resultadoTotal>=0?'Sobra ':'Falta ')+f(Math.abs(pr.resultadoTotal))+' no ano</div>':'';
     return '<button onclick="selecionarOpcaoCiclo('+c.ano+',\''+o.chave+'\')" style="text-align:left;cursor:pointer;font-family:inherit;border-radius:10px;padding:8px 10px;border:'+(ativo?'2px solid var(--azul)':'1px solid var(--border)')+';background:'+(ativo?'#f0f5fb':'#fff')+'">'+
       '<div style="font-size:10px;font-weight:700;color:var(--txt3);text-transform:uppercase;letter-spacing:.04em">'+escHtml(o.rotulo)+(ativo?' ✓':'')+'</div>'+
       '<div style="font-size:16px;font-weight:700;color:var(--azul)">'+f(o.valor)+'</div>'+
-      '<div style="font-size:11px;color:var(--txt3)">'+(pct>=0?'+':'')+pct.toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})+'% sobre hoje</div>'+res+'</button>';
+      '<div style="font-size:11px;color:var(--txt3)">'+Math.abs(pct).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})+'% '+(pct>=0?'a mais':'a menos')+' que hoje</div>'+res+'</button>';
   }).join('');
-  return '<div style="font-size:12px;font-weight:700;color:var(--txt2);margin:0 0 6px">Opções de cota para '+anoP+' — toque para ver os números de cada uma</div>'+
+  return '<div style="font-size:12px;font-weight:700;color:var(--txt2);margin:0 0 6px">Opções de taxa para '+anoP+' — toque em uma para ver os números dela</div>'+
     '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:12px">'+cards+'</div>';
 }
 function htmlEditorOpcoesCiclo(c,i){
@@ -945,40 +949,40 @@ function htmlResumoCiclo(c,resumo,acaoAposTabela){
   var shareOrd=calcularValorAtualTotalCiclo(c)>0?(c.cotaOrdinaria||0)/calcularValorAtualTotalCiclo(c):1;
   var eqTotal=proj.cotaEquilibrioTotal+calcularSugeridoCiclo(c)*(1-shareOrd);
   var r=proj.resultadoTotal;
-  var parcial=(resumo.mesesFechados&&proj.mesesDesp<resumo.mesesFechados)?htmlAvisoCiclo('Avaliação feita com '+proj.mesesDesp+' dos '+resumo.mesesFechados+' meses fechados.'):'';
+  var parcial=(resumo.mesesFechados&&proj.mesesDesp<resumo.mesesFechados)?htmlAvisoCiclo('Esta análise usa '+proj.mesesDesp+' dos '+resumo.mesesFechados+' meses já fechados.'):'';
   var box='<div style="border-left:4px solid '+(r>=0?'#2d7a3a':'#c0392b')+';background:'+(r>=0?'#e8f5e9':'#fdecea')+';border-radius:8px;padding:10px 12px;font-size:13px;line-height:1.55;margin-bottom:10px">'+fraseResumoCiclo(c,proj)+'</div>';
   var sub=function(t){return '<div style="font-size:11px;color:var(--txt3)">'+t+'</div>';};
   var cards='<div class="metrics" style="margin-bottom:10px">'+
-    '<div class="mc"><div class="mc-lbl">Cota hoje</div><div class="mc-val">'+f(atual)+'</div>'+sub('por unidade, por mês')+'</div>'+
-    '<div class="mc"><div class="mc-lbl">Cota proposta '+anoP+'</div><div class="mc-val">'+f(valor)+'</div>'+sub(ativa.chave==='ipca'?'sugerida (IPCA '+(c.ipca||0)+'%)':escHtml(ativa.rotulo))+'</div>'+
-    '<div class="mc"><div class="mc-lbl">Cota que equilibra</div><div class="mc-val '+(eqTotal>valor?'bad':'ok')+'">'+f(eqTotal)+'</div>'+sub('só a ordinária: '+f(proj.cotaEquilibrioTotal))+'</div>'+
-    '<div class="mc"><div class="mc-lbl">Total a arrecadar</div><div class="mc-val">'+f(calcularMontanteArrecadarCiclo(c))+'</div>'+sub('cotas de '+(c.unidades||0)+' unidades × 12 meses')+'</div>'+
+    '<div class="mc"><div class="mc-lbl">Taxa de hoje</div><div class="mc-val">'+f(atual)+'</div>'+sub('por apartamento, por mês')+'</div>'+
+    '<div class="mc"><div class="mc-lbl">Taxa proposta para '+anoP+'</div><div class="mc-val">'+f(valor)+'</div>'+sub(ativa.chave==='ipca'?'só o reajuste da inflação (IPCA '+(c.ipca||0).toLocaleString('pt-BR')+'%)':escHtml(ativa.rotulo))+'</div>'+
+    '<div class="mc"><div class="mc-lbl">Taxa para fechar no zero</div><div class="mc-val '+(eqTotal>valor?'bad':'ok')+'">'+f(eqTotal)+'</div>'+sub('sem sobra e sem falta no caixa')+'</div>'+
+    '<div class="mc"><div class="mc-lbl">Total arrecadado no ano</div><div class="mc-val">'+f(calcularMontanteArrecadarCiclo(c))+'</div>'+sub('taxa de '+(c.unidades||0)+' apartamentos × 12 meses')+'</div>'+
   '</div>';
   var L=htmlLinhaTabelaCiclo;
-  var tabela='<div style="font-size:12px;font-weight:700;color:var(--txt2);margin:4px 0">Como chegamos nisso (previsão para '+anoP+')</div><div class="card" style="padding:6px 14px;margin-bottom:10px">'+
-    L('Receita ordinária prevista',f(proj.receita),{forte:true})+
-    L('cota ordinária ('+(c.unidades||0)+' unidades × 12 meses)',f(proj.cotaOrdAnual),{sub:true})+
-    L('água e outras receitas',f(proj.outrasAnual),{sub:true})+
-    L('(−) Contas de todo mês — fixas ('+proj.nFixas+')',f(proj.fixas),{topo:true})+
-    L(proj.resultadoFixas>=0?'Sobra depois das fixas':'Falta depois das fixas',f(proj.resultadoFixas),{forte:true,cor:proj.resultadoFixas>=0?'ok':'bad'})+
-    L('(−) Manutenções e gastos eventuais — variáveis ('+proj.nVariaveis+')',f(proj.variaveis),{topo:true})+
-    L(r>=0?'Resultado previsto (sobra)':'Resultado previsto (falta)',f(r),{forte:true,topo:true,cor:r>=0?'ok':'bad'})+
+  var tabela='<div style="font-size:12px;font-weight:700;color:var(--txt2);margin:4px 0">Como chegamos a esse resultado (previsão para '+anoP+')</div><div class="card" style="padding:6px 14px;margin-bottom:10px">'+
+    L('Dinheiro que deve entrar no ano',f(proj.receita),{forte:true})+
+    L('taxas dos '+(c.unidades||0)+' apartamentos × 12 meses',f(proj.cotaOrdAnual),{sub:true})+
+    L('água e outras entradas',f(proj.outrasAnual),{sub:true})+
+    L('(−) Contas que se repetem todo mês ('+proj.nFixas+')',f(proj.fixas),{topo:true})+
+    L(proj.resultadoFixas>=0?'Sobra depois de pagar as contas do mês':'Falta depois de pagar as contas do mês',f(Math.abs(proj.resultadoFixas)),{forte:true,cor:proj.resultadoFixas>=0?'ok':'bad'})+
+    L('(−) Consertos e gastos de vez em quando ('+proj.nVariaveis+')',f(proj.variaveis),{topo:true})+
+    L(r>=0?'No fim do ano: sobra':'No fim do ano: falta',f(Math.abs(r)),{forte:true,topo:true,cor:r>=0?'ok':'bad'})+
   '</div>';
   var sOrd=resumo.ord?resumo.ord.saldoFinal:null,sRes=saldoFundoCiclo(resumo,'reserva'),sPin=saldoFundoCiclo(resumo,'pintura'),partes=[];
-  if(sOrd!=null)partes.push('Conta Ordinária <strong style="color:'+(sOrd<0?'var(--bad)':'var(--ok)')+'">'+f(sOrd)+'</strong>');
+  if(sOrd!=null)partes.push('caixa do dia a dia <strong style="color:'+(sOrd<0?'var(--bad)':'var(--ok)')+'">'+f(sOrd)+'</strong>');
   if(sRes!=null)partes.push('Fundo de reserva '+f(sRes));
   if(sPin!=null)partes.push('Fundo de pintura '+f(sPin));
-  var sit=partes.length?'<div style="font-size:12px;color:var(--txt2);margin-top:8px;line-height:1.5">Saldos hoje: '+partes.join(' · ')+'. Fundo de reserva e de pintura não entram na conta acima.</div>':'';
+  var sit=partes.length?'<div style="font-size:12px;color:var(--txt2);margin-top:8px;line-height:1.5">Dinheiro em caixa hoje: '+partes.join(' · ')+'. Os fundos de reserva e de pintura ficam guardados para outros fins e não entram na conta acima.</div>':'';
   var fora='';
   if(proj.removidoAnual>0.5){
-    fora='<details style="margin:-4px 0 10px"'+attrDet('fora'+c.ano,false)+'><summary style="font-size:12px;cursor:pointer;color:var(--azul)">Ficou de fora da conta: '+f(proj.removidoAnual)+' por ano (gastos de '+c.ano+' que não se repetem em '+anoP+')</summary>'+
+    fora='<details style="margin:-4px 0 10px"'+attrDet('fora'+c.ano,false)+'><summary style="font-size:12px;cursor:pointer;color:var(--azul)">Gastos de '+c.ano+' que não contamos em '+anoP+': '+f(proj.removidoAnual)+' (não devem se repetir)</summary>'+
       '<div style="margin-top:6px;font-size:12px">'+proj.removidos.map(function(x){
         return '<div style="display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-top:1px solid var(--border)"><span>'+escHtml(nomeBonitoDespesa(x.nome))+(x.rotulo?' — '+escHtml(rotuloParteCurto(x.nome,x.rotulo)):'')+'</span><span style="white-space:nowrap;color:var(--txt2)">'+f(x.periodo)+' pagos em '+c.ano+'</span></div>';
       }).join('')+'</div></details>';
   }
   var ajh='';
   if(proj.ajustes&&proj.ajustes.length){
-    ajh='<details style="margin:-4px 0 10px"'+attrDet('ajustes'+c.ano,false)+'><summary style="font-size:12px;cursor:pointer;color:var(--azul)">Gastos que devem mudar em '+anoP+': '+(proj.ajusteAnual>=0?'+':'−')+f(Math.abs(proj.ajusteAnual))+' por ano na previsão</summary>'+
+    ajh='<details style="margin:-4px 0 10px"'+attrDet('ajustes'+c.ano,false)+'><summary style="font-size:12px;cursor:pointer;color:var(--azul)">Gastos que vão mudar em '+anoP+': '+(proj.ajusteAnual>=0?'+':'−')+f(Math.abs(proj.ajusteAnual))+' no ano</summary>'+
       '<div style="margin-top:6px;font-size:12px">'+proj.ajustes.map(function(x){
         return '<div style="padding:5px 0;border-top:1px solid var(--border)"><div style="display:flex;justify-content:space-between;gap:10px"><span>'+escHtml(nomeBonitoDespesa(x.nome))+'</span><span style="white-space:nowrap;color:var(--txt2)">'+f(x.base)+' → <strong style="color:var(--txt)">'+f(x.previsto)+'</strong>/mês</span></div>'+(x.motivo?'<div style="font-size:11px;color:var(--txt3)">'+escHtml(x.motivo)+'</div>':'')+'</div>';
       }).join('')+'</div></details>';
@@ -1201,9 +1205,9 @@ function renderCicloPublico(c){
       '<div style="font-weight:700;font-size:16px;color:var(--azul)">Ciclo '+c.ano+' — proposta para '+(c.ano+1)+'</div>'+
       '<span class="badge ok">Publicado</span>'+
     '</div>'+
-    '<div style="font-size:12px;color:var(--txt3);margin-bottom:10px">Avaliação feita com os meses fechados de '+c.ano+'.</div>'+
+    '<div style="font-size:12px;color:var(--txt3);margin-bottom:10px">Baseado nas contas já fechadas de '+c.ano+'.</div>'+
     htmlResumoCiclo(c,resumo,'')+
-    ((c.taxasExtras&&c.taxasExtras.length)?('<div style="font-size:12px;font-weight:700;color:var(--txt2);margin:14px 0 2px">Taxas extras (cobradas à parte)</div><div style="font-size:11px;color:var(--txt3);margin-bottom:6px">Têm destino definido e não entram na cota acima.</div>'+
+    ((c.taxasExtras&&c.taxasExtras.length)?('<div style="font-size:12px;font-weight:700;color:var(--txt2);margin:14px 0 2px">Taxas extras (cobradas à parte)</div><div style="font-size:11px;color:var(--txt3);margin-bottom:6px">Têm destino definido e são cobradas além da taxa acima.</div>'+
       c.taxasExtras.map(function(t){
         var total=(t.valorMensal||0)*(t.parcelas||0);
         return '<div style="font-size:13px;margin-bottom:4px">• '+escHtml(t.descricao||'')+' — '+fmtReaisCiclo(t.valorMensal)+'/mês × '+(t.parcelas||0)+' = <strong>'+fmtReaisCiclo(total)+'</strong></div>';
@@ -1242,7 +1246,7 @@ function renderCicloAdmin(c,i){
     htmlEditorOpcoesCiclo(c,i)+
     '<details style="margin-top:2px"'+attrDet('conf'+c.ano,false)+'><summary style="font-size:13px;font-weight:600;cursor:pointer;color:var(--azul);padding:6px 0">Conferir os dados usados ('+(resumo.mesesFechados||0)+' meses)'+(resumo.duplicadosIgnorados?' — '+resumo.duplicadosIgnorados+' duplicado(s) ignorado(s)':'')+'</summary>'+
       '<div style="font-size:12px;margin-top:6px">'+avisoOrd+
-        '<div style="color:var(--txt2);line-height:1.5;margin-bottom:8px">Como é calculado: cada despesa vale a média dos meses fechados × 12, sem inflação automática. A receita ordinária é a cota ordinária proposta × unidades × 12, mais a média mensal de água e outras receitas × 12. Fundo de reserva e fundo de pintura ficam de fora.</div>'+
+        '<div style="color:var(--txt2);line-height:1.5;margin-bottom:8px">Como é calculado: cada despesa vale a média dos meses fechados × 12, corrigida pelo IPCA do ano (se ligado em "Revisar despesas") e pode ser ajustada à mão. A receita ordinária é a cota ordinária proposta × unidades × 12, mais a média mensal de água e outras receitas × 12. Fundo de reserva e fundo de pintura ficam de fora.</div>'+
         '<div style="display:flex;gap:8px;font-weight:700;color:var(--txt3);padding:3px 0"><span style="width:70px">Mês</span><span style="flex:1">Receita ord.</span><span style="flex:1">Despesa ord.</span></div>'+
         ((resumo.detalhes||[]).map(function(it){var o=it.ord;return '<div style="display:flex;gap:8px;padding:3px 0;border-top:1px solid var(--border)"><span style="width:70px">'+escHtml(it.mes||'')+(o&&o.derivado?'*':'')+'</span>'+(o?'<span style="flex:1">'+fmtReaisCiclo(o.receitas)+'</span><span style="flex:1">'+fmtReaisCiclo(o.despesas)+'</span>':'<span style="flex:2;color:#b8630a">sem dados da Conta Ordinária — reenviar PDF</span>')+'</div>';}).join('')||'<div style="color:var(--txt3)">Nenhum mês encontrado.</div>')+((resumo.detalhes||[]).some(function(m){return m.ord&&m.ord.derivado;})?'<div style="font-size:11px;color:var(--txt3);margin-top:4px">* Conta Ordinária derivada do layout consolidado do informe (descontados os débitos de outros fundos).</div>':'')+
       '</div>'+
